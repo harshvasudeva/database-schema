@@ -1,0 +1,54 @@
+---
+title: Procedures Viewer
+description: Browse stored procedures (MSSQL) or functions (PostgreSQL) and view SQL source code with syntax highlighting.
+---
+
+# Procedures Viewer
+
+The procedures page (`public/procedures.html`) provides a searchable list of stored procedures (MSSQL) or functions (PostgreSQL) with a modal viewer for SQL source code with syntax highlighting.
+
+## Access
+
+Navigate from the main browser by clicking the **Procedures** button, or visit directly:
+
+```
+/procedures.html?db=mydb&dbType=mssql
+/procedures.html?db=mydb&dbType=postgres
+```
+
+The `db` query parameter is required. The `dbType` parameter determines which engine to query.
+
+## Procedure List
+
+- Fetches procedures from `GET /api/procedures?db=<db>&dbType=<dbType>`
+- For MSSQL: lists stored procedures with `CREATED` and `LAST_ALTERED` timestamps
+- For PostgreSQL: lists functions — `CREATED` and `LAST_ALTERED` are always null (PostgreSQL does not track function timestamps)
+- Displays: Name, Schema, Return Type, Created date, Last Altered date
+- Click any row to open the procedure SQL viewer
+
+## SQL Viewer Modal
+
+- Fetches definition from `GET /api/procedure_definition?db=<db>&schema=<s>&name=<n>&dbType=<dbType>`
+- Renders SQL with **highlight.js** using the `atom-one-dark` theme and `sql` language
+- Modal can be closed by:
+  - Clicking the **Close** button
+  - Clicking the overlay backdrop
+  - Pressing the **Escape** key
+
+## API Endpoints Used
+
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /api/procedures?db=&dbType=` | List all procedures/functions |
+| `GET /api/procedure_definition?db=&schema=&name=&dbType=` | Get procedure SQL source |
+
+## Keyboard Support
+
+| Key | Action |
+|-----|--------|
+| `Escape` | Close the modal |
+
+## Dependencies
+
+- **highlight.js** 11.9.0 — SQL syntax highlighting (loaded via CDN)
+- **atom-one-dark** theme for highlight.js

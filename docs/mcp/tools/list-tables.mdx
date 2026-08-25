@@ -1,0 +1,97 @@
+---
+title: list_tables
+description: Retrieve all tables (and optionally views) for a specific database, supporting both MSSQL and PostgreSQL.
+---
+
+# list\_tables
+
+Returns all tables in a specified database, with optional inclusion of views.
+
+<Tool>
+```json
+{
+  "name": "list_tables",
+  "description": "Retrieves a list of all tables for a specific database. Supports both MSSQL and PostgreSQL.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "db": { "type": "string", "description": "Name of the database" },
+      "dbType": { "type": "string", "description": "Database type: 'mssql' or 'postgres'" },
+      "includeViews": { "type": "boolean", "description": "Set to true to include views in the result" }
+    },
+    "required": ["db"]
+  }
+}
+```
+</Tool>
+
+## Parameters
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `db` | string | Yes | — | Database name |
+| `dbType` | string | No | auto | `mssql` or `postgres` |
+| `includeViews` | boolean | No | `false` | Include views alongside tables |
+
+## Return Value
+
+```json
+{
+  "tables": [
+    {
+      "schema": "dbo",
+      "table": "Users",
+      "type": "BASE TABLE",
+      "fullName": "dbo.Users"
+    },
+    {
+      "schema": "public",
+      "table": "ActiveOrders",
+      "type": "VIEW",
+      "fullName": "public.ActiveOrders"
+    }
+  ]
+}
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `schema` | string | Schema name |
+| `table` | string | Table or view name |
+| `type` | string | `"BASE TABLE"` or `"VIEW"` |
+| `fullName` | string | `"schema.table"` combined for easy reference |
+
+## Example Tool Call
+
+```json
+{
+  "name": "list_tables",
+  "arguments": {
+    "db": "mydb",
+    "dbType": "postgres",
+    "includeViews": true
+  }
+}
+```
+
+## SQL Queries
+
+<Tabs>
+  <Tab title="MSSQL">
+    ```sql
+    SELECT TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE
+    FROM INFORMATION_SCHEMA.TABLES
+    WHERE TABLE_TYPE IN ('BASE TABLE', 'VIEW')
+    ORDER BY TABLE_SCHEMA, TABLE_NAME
+    ```
+  </Tab>
+  <Tab title="PostgreSQL">
+    ```sql
+    SELECT table_schema, table_name, table_type
+    FROM information_schema.tables
+    WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+      AND table_type IN ('BASE TABLE', 'VIEW')
+    ORDER BY table_schema, table_name
+    ```
+  </Tab>
+</Tabs>

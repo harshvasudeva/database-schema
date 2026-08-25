@@ -1,0 +1,179 @@
+---
+title: Export DBML
+description: Export the full database schema as DBML (Database Markup Language), including foreign key relationships.
+---
+
+# Export DBML
+
+Returns the complete database schema as DBML text, including foreign key relationships. DBML is a standardized markup language for describing database schemas, compatible with tools like [DBDiagram](https://dbdiagram.io/).
+
+```http
+GET /api/dbml
+```
+
+## Query Parameters
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `db` | string | Yes | — | Database name |
+| `includeViews` | string | No | `false` | Set to `"true"` or `"1"` to include views |
+| `dbType` | string | No | auto | `mssql` or `postgres` |
+
+## Response
+
+Returns `text/plain` with DBML content:
+
+```dbml
+Table dbo.Users {
+  UserId int [pk, NOT NULL]
+  UserName nvarchar(255) [NULL]
+  Email nvarchar(255) [NULL]
+  CreatedAt datetime [NOT NULL, default: GETDATE()]
+}
+
+Table dbo.Orders {
+  OrderId int [pk, NOT NULL]
+  UserId int [NOT NULL]
+  Total decimal(18,2) [NULL]
+}
+
+Ref: dbo.Orders.UserId > dbo.Users.UserId
+```
+
+### DBML Column Format
+
+```
+ColumnName sqltype [pk, NOT NULL | NULL, default: value]
+```
+
+- Primary keys are marked with `[pk]`
+- Nullability is shown as `[NOT NULL]` or `[NULL]`
+- Default values are shown as `[default: expression]`
+- Data types include length/precision: `nvarchar(255)`, `decimal(18,2)`
+
+### Foreign Key References
+
+```
+Ref: schema.Table.column > schema.ReferencedTable.referencedColumn
+```
+
+## Example
+
+<Tabs>
+  <Tab title="cURL">
+    ```bash
+    curl "http://localhost:3000/api/dbml?db=mydb" -o schema.dbml
+    ```
+  </Tab>
+  <Tab title="JavaScript">
+    ```javascript
+    const res = await fetch('/api/dbml?db=mydb');
+    const dbml = await res.text();
+    console.log(dbml);
+
+    // Download as file
+    const blob = new Blob([dbml], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'schema.dbml';
+    a.click();
+    ```
+  </Tab>
+</Tabs>
+
+## Error Responses
+
+| Status | Condition |
+|--------|-----------|
+| `400` | Missing `db` parameter |
+| `500` | Database connection or query failure |
+
+## Data Type Mapping
+
+SQL Server and PostgreSQL types are mapped to DBML-compatible types:
+
+| Database Type | DBML Type |
+|--------------|-----------|
+| `int` / `integer` | `int` / `integer` |
+| `bigint` | `bigint` |
+| `smallint` | `smallint` |
+| `nvarchar(n)` / `character varying(n)` | `varchar(n)` |
+| `varchar(n)` | `varchar(n)` |
+| `datetime` / `timestamp` | `datetime` / `timestamp` |
+| `datetime2` / `timestamp with time zone` | `datetime2` / `timestamptz` |
+| `decimal(p,s)` / `numeric(p,s)` | `decimal(p,s)` / `numeric(p,s)` |
+| `float` / `double precision` | `float` |
+| `bit` / `boolean` | `bit` / `boolean` |
+| `uniqueidentifier` / `uuid` | `uniqueidentifier` / `uuid` |
+| `varbinary(n)` / `bytea` | `varbinary(n)` / `bytea` |
+| `json` / `jsonb` | `json` / `jsonb` |
+| `text` | `text` |
+
+## SQL Queries
+
+This endpoint runs two queries:
+
+<Tabs>
+  <Tab title="MSSQL">
+    **Column metadata** (same as `/api/schema`):
+
+    ```sql
+    SELECT c.TABLE_SCHEMA, c.TABLE_NAME, t.TABLE_TYPE, c.COLUMN_NAME,
+           c.DATA_TYPE, c.CHARACTER_MAXIMUM_LENGTH, c.NUMERIC_PRECISION,
+           c.NUMERIC_SCALE, c.IS_NULLABLE, c.COLUMN_DEFAULT,
+           CASE WHEN kcu.COLUMN_NAME IS NOT NULL THEN 'YES' ELSE 'NO' END AS IS_PRIMARY_KEY
+    FROM INFORMATION_SCHEMA.COLUMNS c
+    INNER JOIN INFORMATION_SCHEMA.TABLES t ON c.TABLE_NAME = t.TABLE_NAME AND c.TABLE_SCHEMA = t.TABLE_SCHEMA
+    LEFT JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE kcu ...
+    ```
+
+    **Foreign key relationships:**
+
+    ```sql
+    SELECT fk.name, schema_name(fk.schema_id), OBJECT_NAME(fk.parent_object_id),
+           col.name, schema_name(pk.schema_id), pk.name, ref_col.name
+    FROM sys.foreign_keys fk
+    INNER JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id
+    INNER JOIN sys.tables tfk ON tfk.object_id = fkc.parent_object_id
+    INNER JOIN sys.columns col ON col.object_id = fkc.parent_object_id AND col.column_id = fkc.parent_column_id
+    INNER JOIN sys.tables pk ON pk.object_id = fkc.referenced_object_id
+    INNER JOIN sys.columns ref_col ON ref_col.object_id = fkc.referenced_object_id AND ref_col.column_id = fkc.referenced_column_id
+    ```
+  </Tab>
+  <Tab title="PostgreSQL">
+    **Column metadata:**
+
+    Same `information_schema.columns` + `information_schema.tables` + `information_schema.key_column_usage` query, with `table_schema NOT IN ('pg_catalog', 'information_schema')` filter.
+
+    **Foreign key relationships:**
+
+    ```sql
+    SELECT tc.constraint_name,
+           kcu.table_schema AS fk_schema, kcu.table_name AS fk_table, kcu.column_name AS fk_column,
+           ccu.table_schema AS ref_schema, ccu.table_name AS ref_table, ccu.column_name AS ref_column
+    FROM information_schema.table_constraints tc
+    JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name
+    JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name = tc.constraint_name
+    WHERE tc.constraint_type = 'FOREIGN KEY'
+      AND tc.table_schema NOT IN ('pg_catalog', 'information_schema')
+    ```
+  </Tab>
+</Tabs>
+
+**Foreign key relationships:**
+
+```sql
+SELECT
+  fk.name AS constraint_name,
+  OBJECT_SCHEMA_NAME(fk.parent_object_id) AS fk_schema,
+  OBJECT_NAME(fk.parent_object_id) AS fk_table,
+  COL_NAME(fkc.parent_object_id, fkc.parent_column_id) AS fk_column,
+  OBJECT_SCHEMA_NAME(fk.referenced_object_id) AS ref_schema,
+  OBJECT_NAME(fk.referenced_object_id) AS ref_table,
+  COL_NAME(fkc.referenced_object_id, fkc.referenced_column_id) AS ref_column
+FROM sys.foreign_keys fk
+INNER JOIN sys.foreign_key_columns fkc ON fk.object_id = fkc.constraint_object_id
+INNER JOIN sys.tables t ON fk.parent_object_id = t.object_id
+INNER JOIN sys.schemas s ON t.schema_id = s.schema_id
+```

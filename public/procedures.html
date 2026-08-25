@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Procedures - DB Explorer</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css" />
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    body { padding-top: 56px; }
+    .proc-container { padding: 24px; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; }
+    .schema-container { background: var(--bg-light); border: 1px solid var(--border); border-radius: 12px; overflow: auto; flex: 1; display: flex; flex-direction: column; }
+    .schema-table tbody tr { cursor: pointer; }
+    .schema-table tbody tr:hover { background: var(--bg3); }
+    
+    /* Modal styles */
+    .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); z-index: 100; padding: 40px; justify-content: center; align-items: center; backdrop-filter: blur(4px); }
+    .modal-content { background: var(--bg2); width: 100%; max-width: 900px; height: 80vh; border-radius: 12px; display: flex; flex-direction: column; border: 1px solid var(--border); box-shadow: var(--shadow); animation: fadeUp 0.2s ease; }
+    .modal-header { padding: 16px 24px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; background: var(--bg3); border-radius: 12px 12px 0 0; }
+    .modal-title { font-size: 16px; margin: 0; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 8px; }
+    .modal-close { background: none; border: none; color: var(--text3); cursor: pointer; font-size: 24px; line-height: 1; transition: color 0.2s; padding: 4px; border-radius: 4px; display: flex; align-items: center; justify-content: center; }
+    .modal-close:hover { color: var(--text); background: var(--bg4); }
+    .modal-body { flex: 1; overflow: auto; padding: 24px; background: var(--bg); border-radius: 0 0 12px 12px; font-family: var(--mono); font-size: 13.5px; line-height: 1.5; color: var(--text); text-align: left; }
+  </style>
+</head>
+<body>
+  <!-- Header -->
+  <header class="header" style="position: fixed; top: 0; width: 100%; justify-content: space-between;">
+    <div class="header-left">
+      <a href="/" class="back-btn">
+        <svg viewBox="0 0 12 12" fill="none"><path d="M8 2L4 6l4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Back
+      </a>
+      <h1 class="page-title">
+        <svg viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:16px; height:16px; color:var(--accent);">
+          <path d="M8 2L8 14M4 5L8 2L12 5M4 11L8 14L12 11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        Stored Procedures
+        <span id="dbNameBadge"></span>
+      </h1>
+    </div>
+    <div class="header-right">
+      <div style="font-size: 13px; color: var(--text3); font-weight: 500;" id="procCount">Loading…</div>
+    </div>
+  </header>
+
+  <div class="proc-container" id="procContainer">
+    <div class="list-loader"><span class="spinner"></span> Fetching procedures…</div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <div class="modal-overlay" id="procModal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title">
+          <svg viewBox="0 0 16 16" fill="none" width="16" height="16"><path d="M4 5h8M4 8h8M4 11h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span id="modalTitleText">Procedure Definition</span>
+        </h2>
+        <button class="modal-close" onclick="closeModal()" title="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="modalLoader" style="display:none;" class="list-loader"><span class="spinner"></span> Loading definition…</div>
+        <pre><code id="modalCodeText" style="white-space:pre-wrap; display:block; margin:0;"></code></pre>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/sql.min.js"></script>
+  <script src="api-client.js"></script>
+  <script>
+    function toast(msg, type = 'error') {
+      const tc = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      el.className = `toast ${type}`;
+      el.innerHTML = `<span class="toast-icon">${type === 'error' ? '⚠' : '✓'}</span><span class="toast-msg">${msg}</span>`;
+      tc.appendChild(el);
+      setTimeout(() => el.remove(), 4500);
+    }
+
+    function escHtml(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function openModal(db, schema, name) {
+      document.getElementById('procModal').style.display = 'flex';
+      document.getElementById('modalTitleText').textContent = `${schema}.${name}`;
+      document.getElementById('modalCodeText').textContent = '';
+      document.getElementById('modalLoader').style.display = 'flex';
+      
+      DbExplorerApi.apiFetch(apiUrl(`/api/procedure_definition?db=${encodeURIComponent(db)}&schema=${encodeURIComponent(schema)}&name=${encodeURIComponent(name)}`))
+        .then(res => {
+          if (!res.ok) return res.json().then(d => { throw new Error(d.error || 'Failed to load definition'); });
+          return res.json();
+        })
+        .then(data => {
+          document.getElementById('modalLoader').style.display = 'none';
+          const codeEl = document.getElementById('modalCodeText');
+          codeEl.textContent = data.definition || '-- No definition found --';
+          codeEl.className = 'language-sql';
+          if (window.hljs) hljs.highlightElement(codeEl);
+        })
+        .catch(err => {
+          document.getElementById('modalLoader').style.display = 'none';
+          document.getElementById('modalCodeText').textContent = `Error: ${err.message}`;
+          toast(err.message);
+        });
+    }
+
+    function closeModal() {
+      document.getElementById('procModal').style.display = 'none';
+    }
+
+    // Close on overlay click
+    document.getElementById('procModal').addEventListener('click', e => {
+      if (e.target.id === 'procModal') closeModal();
+    });
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && document.getElementById('procModal').style.display === 'flex') {
+        closeModal();
+      }
+    });
+
+    function formatDate(dateStr) {
+      if (!dateStr) return '—';
+      const d = new Date(dateStr);
+      return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit' });
+    }
+
+    let currentDbType = 'mssql';
+
+    function apiUrl(path) {
+      const sep = path.includes('?') ? '&' : '?';
+      return `${path}${sep}dbType=${encodeURIComponent(currentDbType)}`;
+    }
+
+    async function init() {
+      const params = new URLSearchParams(window.location.search);
+      const db = params.get('db');
+      const dbType = params.get('dbType') || 'mssql';
+      currentDbType = dbType;
+      if (!db) {
+        document.getElementById('procContainer').innerHTML = `<div class="list-empty"><p>No database specified</p></div>`;
+        document.getElementById('procCount').textContent = 'Error';
+        return;
+      }
+      
+      document.getElementById('dbNameBadge').textContent = db;
+      document.title = `Procedures: ${db} - DB Explorer (${dbType.toUpperCase()})`;
+
+      try {
+        const res = await DbExplorerApi.apiFetch(apiUrl(`/api/procedures?db=${encodeURIComponent(db)}`));
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Unknown error fetching procedures');
+
+        const procs = data.procedures || [];
+        document.getElementById('procCount').textContent = `${procs.length} procedure${procs.length !== 1 ? 's' : ''}`;
+
+        if (!procs.length) {
+          document.getElementById('procContainer').innerHTML = `<div class="list-empty"><p>No procedures found in this database</p></div>`;
+          return;
+        }
+
+        const rows = procs.map(p => {
+          return `
+            <tr onclick="openModal('${escHtml(db)}', '${escHtml(p.ROUTINE_SCHEMA)}', '${escHtml(p.ROUTINE_NAME)}')">
+              <td class="col-name" style="font-weight: 500;">${escHtml(p.ROUTINE_NAME)}</td>
+              <td class="col-type">${escHtml(p.ROUTINE_SCHEMA)}</td>
+              <td class="col-len">${escHtml(p.DATA_TYPE || '—')}</td>
+              <td class="col-default">${formatDate(p.CREATED)}</td>
+              <td class="col-default">${formatDate(p.LAST_ALTERED)}</td>
+            </tr>`;
+        }).join('');
+
+        document.getElementById('procContainer').innerHTML = `
+          <div class="schema-container">
+            <table class="schema-table" aria-label="Procedures">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Schema</th>
+                  <th>Return Type</th>
+                  <th>Created</th>
+                  <th>Last Altered</th>
+                </tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>`;
+      } catch (err) {
+        document.getElementById('procContainer').innerHTML = `<div class="list-empty"><p>${err.message}</p></div>`;
+        document.getElementById('procCount').textContent = 'Error';
+        toast(err.message);
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>

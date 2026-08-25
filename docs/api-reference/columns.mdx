@@ -1,0 +1,139 @@
+---
+title: Get Columns
+description: Retrieve column metadata for a specific table, including primary key detection.
+---
+
+# Get Columns
+
+Returns detailed column metadata for a specific table, including primary key detection via join with constraint metadata.
+
+```http
+GET /api/columns
+```
+
+## Query Parameters
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `db` | string | Yes | — | Database name |
+| `table` | string | Yes | — | Table name |
+| `schema` | string | No | `dbo` (MSSQL) / `public` (PG) | Schema name |
+| `dbType` | string | No | auto | `mssql` or `postgres` |
+
+## Response
+
+```json
+{
+  "columns": [
+    {
+      "COLUMN_NAME": "UserId",
+      "DATA_TYPE": "int",
+      "CHARACTER_MAXIMUM_LENGTH": null,
+      "IS_NULLABLE": "NO",
+      "COLUMN_DEFAULT": null,
+      "ORDINAL_POSITION": 1,
+      "IS_PRIMARY_KEY": "YES"
+    },
+    {
+      "COLUMN_NAME": "UserName",
+      "DATA_TYPE": "nvarchar",
+      "CHARACTER_MAXIMUM_LENGTH": 255,
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "ORDINAL_POSITION": 2,
+      "IS_PRIMARY_KEY": "NO"
+    }
+  ]
+}
+```
+
+### Fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `COLUMN_NAME` | string | Column name |
+| `DATA_TYPE` | string | SQL data type (e.g., `int`, `nvarchar`, `datetime`) |
+| `CHARACTER_MAXIMUM_LENGTH` | number\|null | Max character length for string types |
+| `IS_NULLABLE` | string | `"YES"` or `"NO"` |
+| `COLUMN_DEFAULT` | string\|null | Default value expression |
+| `ORDINAL_POSITION` | number | Column position in the table (1-indexed) |
+| `IS_PRIMARY_KEY` | string | `"YES"` or `"NO"` — detected via constraint join |
+
+## Example
+
+<Tabs>
+  <Tab title="cURL">
+    ```bash
+    curl "http://localhost:3000/api/columns?db=mydb&table=Users&schema=dbo"
+    ```
+  </Tab>
+  <Tab title="JavaScript">
+    ```javascript
+    const res = await fetch('/api/columns?db=mydb&table=Users&schema=dbo');
+    const { columns } = await res.json();
+    const pks = columns.filter(c => c.IS_PRIMARY_KEY === 'YES');
+    ```
+  </Tab>
+</Tabs>
+
+## Error Responses
+
+| Status | Condition |
+|--------|-----------|
+| `400` | Missing `db` or `table` parameter |
+| `500` | Database connection or query failure |
+
+## Primary Key Detection
+
+Primary keys are detected by joining `INFORMATION_SCHEMA.COLUMNS` with `INFORMATION_SCHEMA.KEY_COLUMN_USAGE` and `INFORMATION_SCHEMA.TABLE_CONSTRAINTS` where `CONSTRAINT_TYPE = 'PRIMARY KEY'`. Uses parameterized inputs to prevent SQL injection.
+
+## SQL Queries
+
+<Tabs>
+  <Tab title="MSSQL">
+    Uses parameterized inputs (`@tableName`, `@schemaName`):
+
+    ```sql
+    SELECT
+      c.COLUMN_NAME, c.DATA_TYPE, c.CHARACTER_MAXIMUM_LENGTH,
+      c.IS_NULLABLE, c.COLUMN_DEFAULT, c.ORDINAL_POSITION,
+      CASE WHEN kcu.COLUMN_NAME IS NOT NULL THEN 'YES' ELSE 'NO' END AS IS_PRIMARY_KEY
+    FROM INFORMATION_SCHEMA.COLUMNS c
+    LEFT JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE kcu
+      ON c.TABLE_NAME = kcu.TABLE_NAME AND c.COLUMN_NAME = kcu.COLUMN_NAME
+      AND c.TABLE_SCHEMA = kcu.TABLE_SCHEMA
+      AND EXISTS (
+        SELECT 1 FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc
+        WHERE tc.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME
+          AND tc.CONSTRAINT_TYPE = 'PRIMARY KEY'
+      )
+    WHERE c.TABLE_NAME = @tableName AND c.TABLE_SCHEMA = @schemaName
+    ORDER BY c.ORDINAL_POSITION
+    ```
+  </Tab>
+  <Tab title="PostgreSQL">
+    Uses parameterized inputs (`$1`, `$2`):
+
+    ```sql
+    SELECT
+      c.column_name AS "COLUMN_NAME",
+      c.data_type AS "DATA_TYPE",
+      c.character_maximum_length AS "CHARACTER_MAXIMUM_LENGTH",
+      c.is_nullable AS "IS_NULLABLE",
+      c.column_default AS "COLUMN_DEFAULT",
+      c.ordinal_position AS "ORDINAL_POSITION",
+      CASE WHEN kcu.column_name IS NOT NULL THEN 'YES' ELSE 'NO' END AS "IS_PRIMARY_KEY"
+    FROM information_schema.columns c
+    LEFT JOIN information_schema.key_column_usage kcu
+      ON c.table_name = kcu.table_name AND c.column_name = kcu.column_name
+      AND c.table_schema = kcu.table_schema
+      AND EXISTS (
+        SELECT 1 FROM information_schema.table_constraints tc
+        WHERE tc.constraint_name = kcu.constraint_name
+          AND tc.constraint_type = 'PRIMARY KEY'
+      )
+    WHERE c.table_name = $1 AND c.table_schema = $2
+    ORDER BY c.ordinal_position
+    ```
+  </Tab>
+</Tabs>

@@ -1,0 +1,115 @@
+---
+title: Get Schema
+description: Retrieve the full schema of a database — all tables with all columns in a single request.
+---
+
+# Get Schema
+
+Returns a complete database schema dump with all tables and their columns in a single request. Ideal for building schema diagrams, generating ORM models, or bulk analysis.
+
+```http
+GET /api/schema
+```
+
+## Query Parameters
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `db` | string | Yes | — | Database name |
+| `includeViews` | string | No | `false` | Set to `"true"` or `"1"` to include views |
+| `dbType` | string | No | auto | `mssql` or `postgres` |
+
+## Response
+
+```json
+{
+  "db": "mydb",
+  "tables": [
+    {
+      "schema": "dbo",
+      "table": "Users",
+      "type": "BASE TABLE",
+      "columns": [
+        {
+          "name": "UserId",
+          "type": "int",
+          "maxLen": null,
+          "precision": null,
+          "scale": null,
+          "nullable": "NO",
+          "default": null,
+          "primaryKey": "YES",
+          "ordinal": 1
+        },
+        {
+          "name": "UserName",
+          "type": "nvarchar",
+          "maxLen": 255,
+          "precision": null,
+          "scale": null,
+          "nullable": "YES",
+          "default": null,
+          "primaryKey": "NO",
+          "ordinal": 2
+        }
+      ]
+    }
+  ]
+}
+```
+
+### Table Object
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `schema` | string | Schema name |
+| `table` | string | Table name |
+| `type` | string | `"BASE TABLE"` or `"VIEW"` |
+| `columns` | array | Array of column objects |
+
+### Column Object
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Column name |
+| `type` | string | SQL data type |
+| `maxLen` | number\|null | Character maximum length |
+| `precision` | number\|null | Numeric precision |
+| `scale` | number\|null | Numeric scale |
+| `nullable` | string | `"YES"` or `"NO"` |
+| `default` | string\|null | Default value expression |
+| `primaryKey` | string | `"YES"` or `"NO"` |
+| `ordinal` | number | Column position (1-indexed) |
+
+## Example
+
+<Tabs>
+  <Tab title="cURL">
+    ```bash
+    curl "http://localhost:3000/api/schema?db=mydb&includeViews=true"
+    ```
+  </Tab>
+  <Tab title="JavaScript">
+    ```javascript
+    const res = await fetch('/api/schema?db=mydb');
+    const schema = await res.json();
+
+    // Count total columns across all tables
+    const totalCols = schema.tables.reduce((sum, t) => sum + t.columns.length, 0);
+    ```
+  </Tab>
+</Tabs>
+
+## Error Responses
+
+| Status | Condition |
+|--------|-----------|
+| `400` | Missing `db` parameter |
+| `500` | Database connection or query failure |
+
+## Use Cases
+
+- **Schema Diagrams** — The frontend's ReactFlow ER diagram fetches this endpoint to build table nodes
+- **ORM Generation** — Map column types to your ORM's type system
+- **Documentation** — Generate data dictionaries or schema reports
+- **AI Analysis** — MCP `get_schema` tool wraps this endpoint for AI agent access

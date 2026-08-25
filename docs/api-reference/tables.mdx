@@ -1,0 +1,111 @@
+---
+title: List Tables
+description: Retrieve tables (and optionally views) for a specific database.
+---
+
+# List Tables
+
+Returns all tables in a database, with optional inclusion of views.
+
+```http
+GET /api/tables
+```
+
+## Query Parameters
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `db` | string | Yes | — | Database name |
+| `includeViews` | string | No | `false` | Set to `"true"` or `"1"` to include views |
+| `dbType` | string | No | auto | `mssql` or `postgres` |
+
+## Response
+
+```json
+{
+  "tables": [
+    {
+      "schema": "dbo",
+      "table": "Users",
+      "type": "BASE TABLE",
+      "fullName": "dbo.Users"
+    },
+    {
+      "schema": "dbo",
+      "table": "UserRoles",
+      "type": "BASE TABLE",
+      "fullName": "dbo.UserRoles"
+    },
+    {
+      "schema": "sales",
+      "table": "Orders",
+      "type": "VIEW",
+      "fullName": "sales.Orders"
+    }
+  ]
+}
+```
+
+### Fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `schema` | string | Schema name (e.g., `dbo`) |
+| `table` | string | Table or view name |
+| `type` | string | `"BASE TABLE"` or `"VIEW"` |
+| `fullName` | string | `schema.table` combined for easy reference |
+
+## Example
+
+<Tabs>
+  <Tab title="cURL">
+    ```bash
+    # Tables only
+    curl "http://localhost:3000/api/tables?db=mydb"
+
+    # Include views
+    curl "http://localhost:3000/api/tables?db=mydb&includeViews=true"
+    ```
+  </Tab>
+  <Tab title="JavaScript">
+    ```javascript
+    const res = await fetch('/api/tables?db=mydb&includeViews=true');
+    const { tables } = await res.json();
+    ```
+  </Tab>
+</Tabs>
+
+## Error Responses
+
+| Status | Condition |
+|--------|-----------|
+| `400` | Missing `db` parameter |
+| `500` | Database connection or query failure |
+
+```json
+{
+  "error": "Missing db parameter"
+}
+```
+
+## SQL Queries
+
+<Tabs>
+  <Tab title="MSSQL">
+    ```sql
+    SELECT TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE
+    FROM INFORMATION_SCHEMA.TABLES
+    WHERE TABLE_TYPE IN ('BASE TABLE', 'VIEW')
+    ORDER BY TABLE_SCHEMA, TABLE_NAME
+    ```
+  </Tab>
+  <Tab title="PostgreSQL">
+    ```sql
+    SELECT table_schema, table_name, table_type
+    FROM information_schema.tables
+    WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+      AND table_type IN ('BASE TABLE', 'VIEW')
+    ORDER BY table_schema, table_name
+    ```
+  </Tab>
+</Tabs>

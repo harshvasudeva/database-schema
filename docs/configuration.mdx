@@ -1,0 +1,108 @@
+---
+title: Configuration
+description: Complete reference for all environment variables used across DB Explorer components.
+---
+
+# Configuration
+
+All configuration is done through environment variables loaded from a `.env` file in the project root.
+
+## Environment Variables
+
+| Variable | Required | Default | Used By | Description |
+|----------|----------|---------|---------|-------------|
+| `HOST` | Yes | — | `server.js`, `mcp.js`, `mcp-http.js` | MSSQL server hostname or IP address |
+| `PORT` | No | `1433` | `server.js`, `mcp.js`, `mcp-http.js` | MSSQL server port |
+| `DB_USER` | Yes | — | `server.js`, `mcp.js`, `mcp-http.js` | MSSQL authentication username |
+| `PASS` | Yes | — | `server.js`, `mcp.js`, `mcp-http.js` | MSSQL authentication password |
+| `APP_PORT` | No | `3000` | `server.js` | Express web server listen port |
+| `APP_BIND` | No | `0.0.0.0` | `server.js` | Address the web server binds to |
+| `APP_API_KEY` | Yes‡ | — | `server.js` | Bearer / `X-API-Key` for `/api/*`. Required when `NODE_ENV=production` |
+| `CORS_ORIGIN` | No | (same-origin) | `server.js` | Comma-separated CORS allowlist |
+| `TRUST_PROXY` | No | — | `server.js` | Set `1` when behind a reverse proxy |
+| `MCP_PORT` | No | `3001` | `mcp-http.js` | MCP HTTP server listen port |
+| `MCP_API_KEY` | Yes* | — | `mcp-http.js` | API key for MCP HTTP server authentication |
+| `POSTGRES_URL` | Yes† | — | `server.js`, `mcp.js`, `mcp-http.js` | PostgreSQL connection URL |
+| `POSTGRES_PASSWORD` | No | — | `server.js`, `mcp.js`, `mcp-http.js` | PostgreSQL password (overrides URL password) |
+
+\* Required only when running `mcp-http.js`.  
+† Required for PostgreSQL support. If not set, only MSSQL endpoints will be available.  
+‡ Required when `NODE_ENV=production`. Optional in development (APIs stay open if unset).
+
+## Minimal Configuration (MSSQL Only)
+
+```env .env
+HOST=192.168.1.100
+PORT=1433
+DB_USER=sa
+PASS=your_password
+APP_PORT=3000
+```
+
+## Full Configuration (MSSQL + PostgreSQL)
+
+```env .env
+# MSSQL Server Connection
+HOST=192.168.1.100
+PORT=1433
+DB_USER=sa
+PASS=your_password
+
+# PostgreSQL Connection
+POSTGRES_URL="postgresql://user@host:5432/defaultdb"
+POSTGRES_PASSWORD=your_pg_password
+
+# Web Application
+APP_PORT=3000
+APP_API_KEY=sk-app-a1b2c3d4e5f6
+
+# MCP HTTP Server
+MCP_PORT=3001
+MCP_API_KEY=sk-mcp-a1b2c3d4e5f6
+```
+
+<Warning>
+**Never commit `.env` to version control.** The `.gitignore` file excludes `.env` by default. When sharing configuration, use `.env.example` as a template.
+</Warning>
+
+## Connection Behavior
+
+All components connect via the `db.js` abstraction layer:
+
+### MSSQL
+
+1. Read `HOST`, `PORT`, `DB_USER`, `PASS` from environment
+2. Build a connection config targeting the `master` database by default
+3. For each request, connect to the specific database requested
+4. Use the `mssql` driver's connection pool
+
+### PostgreSQL
+
+1. Read `POSTGRES_URL` and optional `POSTGRES_PASSWORD` from environment
+2. Parse the URL and override the password if `POSTGRES_PASSWORD` is set
+3. Connect to the database specified in the URL pathname (or override with the requested database)
+4. Use the `pg` driver's Pool with SSL enabled (`rejectUnauthorized: false`)
+
+## Generating an API Key
+
+For `APP_API_KEY` and `MCP_API_KEY`, use any sufficiently long random string:
+
+```bash
+# OpenSSL
+openssl rand -hex 32
+
+# Node.js
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+
+# Bun
+bun -e "console.log(crypto.randomBytes(32).toString('hex'))"
+```
+
+## NPM Scripts
+
+| Script | Command | Component |
+|--------|---------|-----------|
+| `npm start` | `node server.js` | Web application |
+| `npm run dev` | `node server.js` | Web application (alias) |
+| `npm run mcp` | `node mcp.js` | MCP STDIO server |
+| `npm run mcp-http` | `node mcp-http.js` | MCP HTTP server |

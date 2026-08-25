@@ -1,0 +1,81 @@
+---
+title: list_databases
+description: Retrieve all accessible databases on the MSSQL or PostgreSQL server.
+---
+
+# list\_databases
+
+Returns all online databases on the connected server. Supports both MSSQL and PostgreSQL.
+
+<Tool>
+```json
+{
+  "name": "list_databases",
+  "description": "Retrieves a list of all accessible databases on the server. Supports both MSSQL and PostgreSQL.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "dbType": { "type": "string", "description": "Database type: 'mssql' or 'postgres'. Defaults to the first available type." }
+    }
+  }
+}
+```
+</Tool>
+
+## Parameters
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `dbType` | string | No | auto | `mssql` or `postgres` |
+
+## Return Value
+
+```json
+{
+  "databases": [
+    "master",
+    "model",
+    "msdb",
+    "mydb",
+    "tempdb"
+  ]
+}
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `databases` | string[] | Alphabetically sorted list of database names |
+
+## Example Tool Call
+
+```json
+{
+  "name": "list_databases",
+  "arguments": { "dbType": "postgres" }
+}
+```
+
+## SQL Queries
+
+<Tabs>
+  <Tab title="MSSQL">
+    Connects to the `master` database:
+    ```sql
+    SELECT name FROM sys.databases
+    WHERE state_desc = 'ONLINE'
+    ORDER BY name
+    ```
+  </Tab>
+  <Tab title="PostgreSQL">
+    Connects to the default database from `POSTGRES_URL`:
+    ```sql
+    SELECT datname FROM pg_database
+    WHERE datistemplate = false
+    ORDER BY datname
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+For MSSQL, only databases with `state_desc = 'ONLINE'` are included — offline, restoring, or suspect databases are excluded. For PostgreSQL, only non-template databases (`datistemplate = false`) are listed.
+</Note>

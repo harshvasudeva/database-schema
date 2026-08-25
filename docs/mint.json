@@ -1,0 +1,84 @@
+{
+  "$schema": "https://mintlify.com/schema.json",
+  "name": "DB Explorer",
+  "logo": {
+    "dark": "/logo/dark.svg",
+    "light": "/logo/light.svg"
+  },
+  "favicon": "/favicon.svg",
+  "colors": {
+    "primary": "#4f8ef7",
+    "light": "#7cabff",
+    "dark": "#2d6ce0",
+    "anchors": { "from": "#4f8ef7", "to": "#7c5af7" }
+  },
+  "topbarCtaButton": {
+    "type": "github",
+    "url": "https://github.com/harshvasudeva/database-schema"
+  },
+  "tabs": [
+    { "name": "API Reference", "url": "api-reference" },
+    { "name": "MCP", "url": "mcp" },
+    { "name": "Frontend", "url": "frontend" }
+  ],
+  "navigation": [
+    {
+      "group": "Getting Started",
+      "pages": ["index", "getting-started", "architecture", "configuration"]
+    },
+    {
+      "group": "REST API",
+      "pages": [
+        "api-reference/introduction",
+        {
+          "group": "Endpoints",
+          "pages": [
+            "api-reference/db-types",
+            "api-reference/databases",
+            "api-reference/tables",
+            "api-reference/columns",
+            "api-reference/schema",
+            "api-reference/procedures",
+            "api-reference/procedure-definition",
+            "api-reference/dbml"
+          ]
+        }
+      ]
+    },
+    {
+      "group": "Model Context Protocol",
+      "pages": [
+        "mcp/overview",
+        "mcp/stdio-server",
+        "mcp/http-server",
+        {
+          "group": "Tools",
+          "pages": [
+            "mcp/tools/list-databases",
+            "mcp/tools/list-tables",
+            "mcp/tools/list-procedures",
+            "mcp/tools/get-procedure",
+            "mcp/tools/get-schema"
+          ]
+        }
+      ]
+    },
+    {
+      "group": "Frontend",
+      "pages": [
+        "frontend/overview",
+        "frontend/database-browser",
+        "frontend/procedures-viewer",
+        "frontend/schema-diagram"
+      ]
+    }
+  ],
+  "footerSocials": {},
+  "analytics": {},
+  "font": {
+    "family": "Inter"
+  },
+  "modeToggle": {
+    "default": "dark"
+  }
+}

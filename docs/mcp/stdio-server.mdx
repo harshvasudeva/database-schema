@@ -1,0 +1,155 @@
+---
+title: MCP STDIO Server
+description: Configure the STDIO MCP server for local AI client integration.
+---
+
+# MCP STDIO Server
+
+The STDIO MCP server (`mcp.js`) communicates over process stdin/stdout, making it ideal for local AI assistants that spawn child processes.
+
+## Running
+
+```bash
+npm run mcp
+```
+
+Or directly:
+
+```bash
+node mcp.js
+```
+
+The server reads `HOST`, `PORT`, `DB_USER`, `PASS` (for MSSQL) and/or `POSTGRES_URL`, `POSTGRES_PASSWORD` (for PostgreSQL) from the environment (`.env` file or system environment).
+
+<Info>
+The STDIO server logs to **stderr** only. stdout is reserved for MCP protocol messages. Do not pipe stdout to a file.
+</Info>
+
+## Client Configuration
+
+### Claude Desktop
+
+Add to `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "mssql-db": {
+      "command": "node",
+      "args": ["/path/to/db-explorer/mcp.js"],
+      "env": {
+        "HOST": "your_mssql_host",
+        "PORT": "1433",
+        "DB_USER": "your_username",
+        "PASS": "your_password",
+        "POSTGRES_URL": "postgresql://user@host:5432/defaultdb",
+        "POSTGRES_PASSWORD": "your_pg_password"
+      }
+    }
+  }
+}
+```
+
+Configuration file location:
+- **macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
+- **Windows**: `%APPDATA%\Claude\claude_desktop_config.json`
+
+### Cursor
+
+Add to `.cursor/mcp.json` in your project:
+
+```json
+{
+  "mcpServers": {
+    "mssql-db": {
+      "command": "node",
+      "args": ["mcp.js"],
+      "env": {
+        "HOST": "your_mssql_host",
+        "PORT": "1433",
+        "DB_USER": "your_username",
+        "PASS": "your_password",
+        "POSTGRES_URL": "postgresql://user@host:5432/defaultdb",
+        "POSTGRES_PASSWORD": "your_pg_password"
+      }
+    }
+  }
+}
+```
+
+### Gemini IDE
+
+Add to `.gemini/settings.json` in your project:
+
+```json
+{
+  "mcpServers": {
+    "mssql-db": {
+      "command": "node",
+      "args": ["mcp.js"],
+      "env": {
+        "HOST": "your_mssql_host",
+        "PORT": "1433",
+        "DB_USER": "your_username",
+        "PASS": "your_password",
+        "POSTGRES_URL": "postgresql://user@host:5432/defaultdb",
+        "POSTGRES_PASSWORD": "your_pg_password"
+      },
+      "description": "DB Explorer MCP"
+    }
+  }
+}
+```
+
+### VS Code (Copilot)
+
+Add to `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "mssql-db": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["mcp.js"],
+      "env": {
+        "HOST": "your_mssql_host",
+        "PORT": "1433",
+        "DB_USER": "your_username",
+        "PASS": "your_password",
+        "POSTGRES_URL": "postgresql://user@host:5432/defaultdb",
+        "POSTGRES_PASSWORD": "your_pg_password"
+      }
+    }
+  }
+}
+```
+
+## Protocol Flow
+
+```
+AI Client                    mcp.js
+─────────                    ──────
+  │                            │
+  │──── initialize ──────────►│
+  │◄─── capabilities ─────────│
+  │                            │
+  │──── tools/list ──────────►│
+  │◄─── 6 tool definitions ──│
+  │                            │
+  │──── tools/call ──────────►│
+  │     (list_databases)       │
+  │                            │───► MSSQL
+  │                            │◄─── Results
+  │◄─── tool result ──────────│
+  │                            │
+```
+
+## Troubleshooting
+
+| Issue | Solution |
+|-------|----------|
+| Server exits immediately | Check `.env` has valid `HOST`, `DB_USER`, `PASS` (for MSSQL) and/or `POSTGRES_URL` (for PostgreSQL) |
+| AI client can't find server | Use absolute path in `args` |
+| "Connection refused" | Verify MSSQL server is running and accessible |
+| Timeout on tool calls | Large databases may need more time; check MSSQL server performance |

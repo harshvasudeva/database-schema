@@ -1,0 +1,104 @@
+---
+title: List Procedures
+description: Retrieve all stored procedures (MSSQL) or functions (PostgreSQL) in a database.
+---
+
+# List Procedures
+
+Returns all stored procedures (MSSQL) or functions (PostgreSQL) in a database with metadata including schema and return type.
+
+```http
+GET /api/procedures
+```
+
+## Query Parameters
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `db` | string | Yes | — | Database name |
+| `dbType` | string | No | auto | `mssql` or `postgres` |
+
+## Response
+
+```json
+{
+  "db": "mydb",
+  "procedures": [
+    {
+      "ROUTINE_SCHEMA": "dbo",
+      "ROUTINE_NAME": "sp_GetUsers",
+      "DATA_TYPE": null,
+      "CREATED": "2023-06-15T10:30:00.000Z",
+      "LAST_ALTERED": "2024-01-20T14:15:00.000Z"
+    }
+  ]
+}
+```
+
+### Fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `ROUTINE_SCHEMA` | string | Schema name (e.g., `dbo`) |
+| `ROUTINE_NAME` | string | Procedure name |
+| `DATA_TYPE` | string\|null | Return type (null for procedures that don't return a value) |
+| `CREATED` | string | ISO 8601 creation timestamp (null for PostgreSQL) |
+| `LAST_ALTERED` | string | ISO 8601 last modification timestamp (null for PostgreSQL) |
+
+<Note>
+For PostgreSQL, `CREATED` and `LAST_ALTERED` are always null because PostgreSQL does not track function creation/modification timestamps.
+</Note>
+
+## Example
+
+<Tabs>
+  <Tab title="cURL">
+    ```bash
+    curl "http://localhost:3000/api/procedures?db=mydb"
+    ```
+  </Tab>
+  <Tab title="JavaScript">
+    ```javascript
+    const res = await fetch('/api/procedures?db=mydb');
+    const { procedures } = await res.json();
+
+    // Find recently modified procedures
+    const recent = procedures.filter(p =>
+      new Date(p.LAST_ALTERED) > new Date('2024-01-01')
+    );
+    ```
+  </Tab>
+</Tabs>
+
+## Error Responses
+
+| Status | Condition |
+|--------|-----------|
+| `400` | Missing `db` parameter |
+| `500` | Database connection or query failure |
+
+## SQL Queries
+
+<Tabs>
+  <Tab title="MSSQL">
+    ```sql
+    SELECT
+      ROUTINE_SCHEMA, ROUTINE_NAME, DATA_TYPE, CREATED, LAST_ALTERED
+    FROM INFORMATION_SCHEMA.ROUTINES
+    WHERE ROUTINE_TYPE = 'PROCEDURE'
+    ORDER BY ROUTINE_SCHEMA, ROUTINE_NAME
+    ```
+  </Tab>
+  <Tab title="PostgreSQL">
+    ```sql
+    SELECT
+      n.nspname AS routine_schema,
+      p.proname AS routine_name,
+      pg_get_function_result(p.oid) AS data_type
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+    ORDER BY n.nspname, p.proname
+    ```
+  </Tab>
+</Tabs>

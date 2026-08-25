@@ -1,0 +1,94 @@
+---
+title: List Databases
+description: Retrieve all online databases on the connected MSSQL or PostgreSQL server.
+---
+
+# List Databases
+
+Returns a list of all online databases on the connected server.
+
+```http
+GET /api/databases
+```
+
+## Query Parameters
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `dbType` | string | No | auto | `mssql` or `postgres` |
+
+## Response
+
+```json
+{
+  "databases": [
+    "master",
+    "model",
+    "msdb",
+    "mydb",
+    "tempdb"
+  ]
+}
+```
+
+The list is sorted alphabetically. For MSSQL, only databases with `state_desc = 'ONLINE'` are included. For PostgreSQL, only non-template databases (`datistemplate = false`) are listed.
+
+## Example
+
+<Tabs>
+  <Tab title="cURL">
+    ```bash
+    curl http://localhost:3000/api/databases
+    ```
+  </Tab>
+  <Tab title="JavaScript">
+    ```javascript
+    const res = await fetch('/api/databases');
+    const { databases } = await res.json();
+    console.log(databases);
+    ```
+  </Tab>
+  <Tab title="Python">
+    ```python
+    import requests
+    resp = requests.get('http://localhost:3000/api/databases')
+    databases = resp.json()['databases']
+    print(databases)
+    ```
+  </Tab>
+</Tabs>
+
+## Error Responses
+
+| Status | Condition |
+|--------|-----------|
+| `500` | Cannot connect to database server or query fails |
+
+```json
+{
+  "error": "ConnectionError: ..." 
+}
+```
+
+## SQL Queries
+
+<Tabs>
+  <Tab title="MSSQL">
+    Connects to the `master` database:
+
+    ```sql
+    SELECT name FROM sys.databases
+    WHERE state_desc = 'ONLINE'
+    ORDER BY name
+    ```
+  </Tab>
+  <Tab title="PostgreSQL">
+    Connects to the default database from `POSTGRES_URL`:
+
+    ```sql
+    SELECT datname FROM pg_database
+    WHERE datistemplate = false
+    ORDER BY datname
+    ```
+  </Tab>
+</Tabs>

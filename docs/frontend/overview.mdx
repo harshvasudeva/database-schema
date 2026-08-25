@@ -1,0 +1,73 @@
+---
+title: Frontend Overview
+description: Overview of the DB Explorer web interface with multi-database support.
+---
+
+# Frontend Overview
+
+The DB Explorer web interface is a dark-themed, multi-page application for browsing and inspecting both MSSQL and PostgreSQL databases.
+
+## Design System
+
+| Property | Value |
+|----------|-------|
+| Theme | Dark mode |
+| Primary Color | `#4f8ef7` (blue) |
+| Secondary Color | `#7c5af7` (purple) |
+| Background | `#0d0f14` / `#13161e` / `#1a1e29` |
+| Font | Inter (system-ui fallback) |
+| Monospace | JetBrains Mono |
+| Border Radius | `10px` (cards), `6px` (small elements) |
+
+All theming is controlled via CSS custom properties in `public/style.css`.
+
+## Multi-Database Toggle
+
+When both MSSQL and PostgreSQL are configured, the header displays a **MSSQL / Postgres** toggle:
+
+- On page load, the app calls `/api/db-types` to detect available engines
+- If only one engine is configured, the toggle is hidden and that engine is used automatically
+- Switching engines resets the database/table selection and reloads the database list
+- A badge next to the logo shows `MSSQL` or `PG` for the active engine
+- All API calls include the `dbType` query parameter
+
+## Pages
+
+| Page | Route | File | Description |
+|------|-------|------|-------------|
+| Database Browser | `/` | `public/index.html` | 3-panel browser with schema views |
+| Procedures | `/procedures.html?db=&dbType=` | `public/procedures.html` | Procedure list with SQL syntax-highlighted modal |
+| Schema Diagram | `/schema-diagram.html?db=&dbType=` | `public/schema-diagram.html` | Interactive ReactFlow ER diagram |
+| Schema Viewer | `/schema.html` | `public/schema.html` | Full schema dump with raw text and DBML export |
+
+## API Consumption
+
+| Page | Endpoints Used |
+|------|---------------|
+| All pages | `/api/db-types` (detect available engines) |
+| Database Browser | `/api/databases`, `/api/tables`, `/api/columns` |
+| Procedures | `/api/procedures`, `/api/procedure_definition` |
+| Schema Diagram | `/api/databases`, `/api/schema`, `/api/dbml` |
+| Schema Viewer | `/api/schema`, `/api/dbml` |
+
+## Shared Styles
+
+All pages use `public/style.css` for consistent theming. The schema viewer (`schema.html`) includes additional inline styles for its unique layout.
+
+Authenticated API calls go through `public/api-client.js`, which attaches `Authorization: Bearer` from `sessionStorage` and prompts for `APP_API_KEY` on 401/403.
+
+## Browser Support
+
+Uses modern CSS features (custom properties, flexbox, grid) and standard Fetch API. Compatible with all current browsers (Chrome, Firefox, Safari, Edge).
+
+<CardGroup cols={3}>
+  <Card title="Database Browser" href="/frontend/database-browser">
+    3-panel DB/table/column browser
+  </Card>
+  <Card title="Procedures Viewer" href="/frontend/procedures-viewer">
+    Procedure list + SQL modal
+  </Card>
+  <Card title="Schema Diagram" href="/frontend/schema-diagram">
+    Interactive ReactFlow ER diagram
+  </Card>
+</CardGroup>

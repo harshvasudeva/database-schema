@@ -1,0 +1,150 @@
+---
+title: Architecture
+description: System architecture, component relationships, and data flow for multi-database support.
+---
+
+# Architecture
+
+DB Explorer consists of three independent server components, each connecting to MSSQL and/or PostgreSQL via a shared database abstraction layer (`db.js`). They share no runtime state — all coordination happens through the databases themselves.
+
+## System Diagram
+
+```
+                          ┌──────────────────────────────┐
+                          │       Browser / Client        │
+                          └──────┬───────────────┬────────┘
+                                 │               │
+                    HTTP (REST)  │               │  HTTP (MCP)
+                                 ▼               ▼
+                    ┌────────────────────┐  ┌────────────────────┐
+                    │   Express Server   │  │   MCP HTTP Server   │
+                    │   (server.js)      │  │   (mcp-http.js)     │
+                    │                    │  │                    │
+                    │  • Schema REST API │  │  • Streamable HTTP │
+                    │    endpoints       │  │  • HTTP+SSE        │
+                    │  • Static frontend │  │  • API Key auth    │
+                    │  • API key auth    │  │  • 5 MCP tools    │
+                    └────────┬───────────┘  └────────┬───────────┘
+                             │                        │
+                             │    ┌────────────────┐  │
+                             ├───►│    db.js        │◄─┤
+                             │    │  Abstraction    │  │
+                             │    │  Layer          │  │
+                             │    └───┬─────────┬───┘  │
+                             │        │         │      │
+                             │   ┌────▼───┐ ┌───▼────┐ │
+                             │   │ MSSQL  │ │  PG    │ │
+                             │   │ Driver │ │ Driver │ │
+                             │   └────┬───┘ └───┬────┘ │
+                             │        │         │      │
+                    ┌────────┬────────┘         │      │
+                    │        │                  │      │
+                    │  ┌─────▼──────┐  ┌────────▼───┐ │
+                    │  │ MSSQL      │  │ PostgreSQL  │ │
+                    │  │ Server     │  │ Server      │ │
+                    │  │            │  │             │ │
+                    │  └────────────┘  └─────────────┘ │
+                    │                                │
+                    │  stdio (stdin/stdout)           │
+                    │                                │
+                    ┌────────┬───────────┐           │
+                    │   MCP STDIO Server  │           │
+                    │   (mcp.js)          │           │
+                    │                    │           │
+                    │  • 5 MCP tools     │           │
+                    │  • Launched by AI  │           │
+                    │    client process   │           │
+                    └────────────────────┘           │
+                          ▲                          │
+                          │  process spawn + stdio    │
+                          │                          │
+                    ┌─────┴──────────────┐           │
+                    │   AI Client       │           │
+                    │   (Claude Desktop, │           │
+                    │    Cursor, Gemini) │           │
+                    └────────────────────┘           │
+```
+
+## Components
+
+### 1. Express Server (`server.js`)
+
+| Property | Value |
+|----------|-------|
+| Entry point | `server.js` |
+| Port | `APP_PORT` (default: 3000) |
+| Transport | HTTP |
+| Auth | Bearer / X-API-Key when `APP_API_KEY` is set |
+| Endpoints | Schema REST API + `/healthz` `/readyz` |
+| Frontend | Serves static files from `public/` |
+
+The Express server is the primary interface for human users. It serves the web UI and exposes REST endpoints for programmatic access. It uses the `mssql` and `pg` npm packages for MSSQL and PostgreSQL connection management respectively.
+
+### 2. MCP STDIO Server (`mcp.js`)
+
+| Property | Value |
+|----------|-------|
+| Entry point | `mcp.js` |
+| Port | N/A |
+| Transport | stdin / stdout (STDIO) |
+| Auth | Process-level (launched by AI client) |
+| Tools | 5 MCP tools |
+| Protocol | Model Context Protocol (MCP) |
+
+The STDIO server is designed for local AI assistant integration. It communicates over process stdin/stdout using the MCP protocol. The AI client (Claude Desktop, Cursor, etc.) spawns this process and sends tool calls via MCP messages.
+
+### 3. MCP HTTP Server (`mcp-http.js`)
+
+| Property | Value |
+|----------|-------|
+| Entry point | `mcp-http.js` |
+| Port | `MCP_PORT` (default: 3001) |
+| Transport | HTTP (Streamable HTTP + SSE) |
+| Auth | Bearer token API key |
+| Tools | 5 MCP tools (same as STDIO) |
+| Protocol | MCP over HTTP |
+
+The HTTP server provides the same 5 MCP tools over HTTP, supporting two protocol versions:
+- **Streamable HTTP** (2025-11-25 spec) — recommended, modern transport
+- **HTTP+SSE** (2024-11-05 spec) — legacy backward-compatible transport
+
+All requests must include a valid API key in the `Authorization` header.
+
+## Shared Database Layer
+
+All three components import from `db.js`, a shared abstraction layer that handles:
+
+- **Connection management** — MSSQL via `mssql` pool, PostgreSQL via `pg.Pool`
+- **Query routing** — Each function accepts `dbType` (`mssql` or `postgres`) and executes the appropriate SQL dialect
+- **Schema normalization** — Both dialects return data in the same response format (e.g., `COLUMN_NAME`, `IS_PRIMARY_KEY`)
+- **Default schema mapping** — `dbo` for MSSQL, `public` for PostgreSQL
+- **Type detection** — `getAvailableDbTypes()` returns which engines are configured via environment variables
+
+Key differences between dialects:
+
+| Operation | MSSQL | PostgreSQL |
+|-----------|-------|------------|
+| List databases | `sys.databases` | `pg_database` |
+| List tables | `INFORMATION_SCHEMA.TABLES` | `information_schema.tables` (excluding `pg_catalog`) |
+| Procedures | `INFORMATION_SCHEMA.ROUTINES` | `pg_proc` |
+| Procedure source | `sys.sql_modules` | `pg_get_functiondef()` |
+| Foreign keys | `sys.foreign_keys` | `information_schema.table_constraints` |
+
+## Frontend Architecture
+
+The frontend consists of four pages served as static HTML:
+
+| Page | File | Framework | Purpose |
+|------|------|-----------|---------|
+| Main Browser | `public/index.html` | Vanilla JS | 3-panel DB/table/column schema browser |
+| Procedures | `public/procedures.html` | Vanilla JS + highlight.js | Procedure list + SQL viewer |
+| Schema Diagram | `public/schema-diagram.html` | React 18 + ReactFlow | Interactive ER diagram |
+| Schema Viewer | `public/schema.html` | Vanilla JS | Raw schema dump + DBML export |
+
+All frontend pages share `public/style.css` for a consistent dark theme using CSS custom properties with `--accent: #4f8ef7`.
+
+## Data Flow
+
+1. **Web UI** → fetches from REST API endpoints → Express server queries MSSQL or PostgreSQL (based on `dbType`) → returns JSON
+2. **AI Client (STDIO)** → sends MCP tool call via stdin → MCP server queries MSSQL or PostgreSQL (based on `dbType`) → returns tool result via stdout
+3. **AI Client (HTTP)** → sends MCP request to `/mcp` or `/sse` → MCP HTTP server validates API key → queries MSSQL or PostgreSQL (based on `dbType`) → returns MCP response

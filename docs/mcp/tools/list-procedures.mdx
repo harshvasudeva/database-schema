@@ -1,0 +1,98 @@
+---
+title: list_procedures
+description: Retrieve all stored procedures (MSSQL) or functions (PostgreSQL) in a database.
+---
+
+# list\_procedures
+
+Returns all stored procedures (MSSQL) or functions (PostgreSQL) in a database.
+
+<Tool>
+```json
+{
+  "name": "list_procedures",
+  "description": "Retrieves a list of all stored procedures (MSSQL) or functions (PostgreSQL) in a database.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "db": { "type": "string", "description": "Name of the database" },
+      "dbType": { "type": "string", "description": "Database type: 'mssql' or 'postgres'" }
+    },
+    "required": ["db"]
+  }
+}
+```
+</Tool>
+
+## Parameters
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `db` | string | Yes | — | Database name |
+| `dbType` | string | No | auto | `mssql` or `postgres` |
+
+## Return Value
+
+```json
+{
+  "procedures": [
+    {
+      "ROUTINE_SCHEMA": "dbo",
+      "ROUTINE_NAME": "sp_GetUsers",
+      "DATA_TYPE": null,
+      "CREATED": "2023-06-15T10:30:00.000Z",
+      "LAST_ALTERED": "2024-01-20T14:15:00.000Z"
+    }
+  ]
+}
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `ROUTINE_SCHEMA` | string | Schema name |
+| `ROUTINE_NAME` | string | Procedure or function name |
+| `DATA_TYPE` | string\|null | Return data type (null if no return value) |
+| `CREATED` | string\|null | ISO 8601 creation timestamp (null for PostgreSQL) |
+| `LAST_ALTERED` | string\|null | ISO 8601 last modification timestamp (null for PostgreSQL) |
+
+<Note>
+For PostgreSQL, `CREATED` and `LAST_ALTERED` are always null because PostgreSQL does not track function creation/modification timestamps.
+</Note>
+
+## Example Tool Call
+
+```json
+{
+  "name": "list_procedures",
+  "arguments": { "db": "mydb", "dbType": "postgres" }
+}
+```
+
+## SQL Queries
+
+<Tabs>
+  <Tab title="MSSQL">
+    ```sql
+    SELECT ROUTINE_SCHEMA, ROUTINE_NAME, DATA_TYPE, CREATED, LAST_ALTERED
+    FROM INFORMATION_SCHEMA.ROUTINES
+    WHERE ROUTINE_TYPE = 'PROCEDURE'
+    ORDER BY ROUTINE_SCHEMA, ROUTINE_NAME
+    ```
+  </Tab>
+  <Tab title="PostgreSQL">
+    ```sql
+    SELECT
+      n.nspname AS routine_schema,
+      p.proname AS routine_name,
+      pg_get_function_result(p.oid) AS data_type
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+    ORDER BY n.nspname, p.proname
+    ```
+  </Tab>
+</Tabs>
+
+<Tip>
+To get the actual SQL source code of a procedure, use the [`get_procedure`](/mcp/tools/get-procedure) tool with the `ROUTINE_SCHEMA` and `ROUTINE_NAME` values returned here.
+</Tip>

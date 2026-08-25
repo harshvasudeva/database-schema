@@ -1,0 +1,92 @@
+---
+title: get_procedure
+description: Retrieve the raw SQL source code of a stored procedure (MSSQL) or function (PostgreSQL).
+---
+
+# get\_procedure
+
+Returns the complete SQL definition of a stored procedure (MSSQL) or function (PostgreSQL). Use this to inspect procedure logic, parameters, and implementation details.
+
+<Tool>
+```json
+{
+  "name": "get_procedure",
+  "description": "Retrieves the raw SQL source code for a specific stored procedure or function.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "db": { "type": "string", "description": "Name of the database" },
+      "dbType": { "type": "string", "description": "Database type: 'mssql' or 'postgres'" },
+      "schema": { "type": "string", "description": "Schema of the procedure (e.g., 'dbo' for MSSQL, 'public' for PostgreSQL)" },
+      "name": { "type": "string", "description": "Name of the procedure" }
+    },
+    "required": ["db", "schema", "name"]
+  }
+}
+```
+</Tool>
+
+## Parameters
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `db` | string | Yes | — | Database name |
+| `dbType` | string | No | auto | `mssql` or `postgres` |
+| `schema` | string | Yes | — | Procedure schema (`dbo` for MSSQL, `public` for PostgreSQL) |
+| `name` | string | Yes | — | Procedure or function name |
+
+## Return Value
+
+**Success** — raw SQL text.
+
+**Not found** — error response:
+
+```json
+{
+  "content": [{ "type": "text", "text": "{\"error\":\"Procedure dbo.NonExistent not found.\"}" }],
+  "isError": true
+}
+```
+
+## Example Tool Call
+
+```json
+{
+  "name": "get_procedure",
+  "arguments": {
+    "db": "mydb",
+    "dbType": "postgres",
+    "schema": "public",
+    "name": "calculate_total"
+  }
+}
+```
+
+## SQL Queries
+
+<Tabs>
+  <Tab title="MSSQL">
+    Uses `sys.sql_modules` to avoid definition truncation:
+    ```sql
+    SELECT definition
+    FROM sys.sql_modules m
+    INNER JOIN sys.objects o ON m.object_id = o.object_id
+    WHERE o.name = @procName AND SCHEMA_NAME(o.schema_id) = @schemaName
+    ```
+  </Tab>
+  <Tab title="PostgreSQL">
+    Uses `pg_get_functiondef()` for complete definitions:
+    ```sql
+    SELECT pg_get_functiondef(p.oid) AS definition
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = $1 AND p.proname = $2
+    ```
+  </Tab>
+</Tabs>
+
+## Typical AI Agent Workflow
+
+1. Call [`list_procedures`](/mcp/tools/list-procedures) to discover available procedures
+2. Call `get_procedure` with the `ROUTINE_SCHEMA` and `ROUTINE_NAME` to inspect the SQL
+3. Analyze the procedure logic to understand data relationships, business rules, or parameter usage

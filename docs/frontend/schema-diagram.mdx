@@ -1,0 +1,85 @@
+---
+title: Schema Diagram
+description: Interactive entity-relationship diagram using React and ReactFlow, supporting both MSSQL and PostgreSQL.
+---
+
+# Schema Diagram
+
+The schema diagram page (`public/schema-diagram.html`) renders an interactive entity-relationship diagram using React 18 and ReactFlow. Tables appear as draggable nodes; foreign key relationships appear as edges.
+
+## Access
+
+```
+/schema-diagram.html?db=mydb&dbType=mssql
+/schema-diagram.html?db=mydb&dbType=postgres
+```
+
+The `db` query parameter is required. The `dbType` parameter determines which engine to query. If omitted, a dropdown allows database selection.
+
+## Table Nodes
+
+Each table is rendered as a custom `TableNode` component with:
+
+| Element | Description |
+|---------|-------------|
+| Schema name | Displayed as a subtitle above the table name |
+| Table name | Bold header |
+| Column list | Up to 12 columns shown, with "+N more" overflow indicator |
+| PK badge | Gold `PK` badge on primary key columns |
+| FK badge | Purple `FK` badge on foreign key columns |
+| VIEW tag | Shown on view nodes when "Include Views" is enabled |
+
+## Foreign Key Edges
+
+- Edges are created from the DBML export, parsing `Ref:` lines
+- Direction: FK table column → Referenced table column
+- Uses ReactFlow's `smoothstep` edge type with animated markers
+
+## Controls
+
+| Control | Description |
+|---------|-------------|
+| **Controls** | Zoom in/out, fit view, reset (ReactFlow built-in) |
+| **MiniMap** | Miniature overview of the entire diagram |
+| **Search** | Filters visible nodes by table name (case-insensitive) |
+| **Export DBML** | Downloads the full schema as a `.dbml` file |
+
+## API Endpoints Used
+
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /api/databases?dbType=` | Populate database dropdown |
+| `GET /api/schema?db=&includeViews=&dbType=` | Get table/column data for nodes |
+| `GET /api/dbml?db=&includeViews=&dbType=` | Get FK relationships for edges |
+
+## React Components
+
+### TableNode
+
+Custom ReactFlow node that renders table schema with PK/FK badges.
+
+### App
+
+Main component that:
+
+1. Reads `?db=` and `?dbType=` from the URL query string
+2. Uses the `dbType` in all API calls via `apiUrl()` helper
+3. Fetches schema and DBML data in parallel
+4. Computes a grid layout for table nodes
+5. Parses DBML for FK relationships to create edges
+6. Manages search filtering and view toggling
+
+## Dependencies
+
+All loaded via CDN (UMD builds):
+
+| Library | Version | Purpose |
+|---------|---------|---------|
+| React | 18 | UI framework |
+| ReactDOM | 18 | DOM rendering |
+| Babel Standalone | — | JSX transformation in browser |
+| ReactFlow | 11.10.1 | Interactive node/edge diagram |
+
+<Note>
+The default schema used for FK reference parsing is `dbo` for MSSQL and `public` for PostgreSQL.
+</Note>

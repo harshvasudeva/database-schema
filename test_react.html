@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://unpkg.com/reactflow@11.10.1/dist/umd/index.js"></script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    console.log("ReactFlow global:", window.ReactFlow);
+    const { ReactFlow, Controls, MiniMap, Background, MarkerType, useNodesState, useEdgesState } = window.ReactFlow;
+    console.log("Extracted:", { ReactFlow, useNodesState });
+  </script>
+</body>
+</html>

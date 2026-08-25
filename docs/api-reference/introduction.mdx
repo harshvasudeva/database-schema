@@ -1,0 +1,111 @@
+---
+title: API Reference Introduction
+description: Base URL, authentication, response formats, error handling, and multi-database support for the DB Explorer REST API.
+---
+
+# REST API Reference
+
+The DB Explorer REST API provides programmatic access to browse and inspect SQL Server and PostgreSQL **schemas**. It does not return table row data.
+
+## Base URL
+
+```
+http://localhost:3000/api
+```
+
+Replace `localhost:3000` with your server host and `APP_PORT`.
+
+## Multi-Database Support
+
+All endpoints accept an optional `dbType` query parameter to specify the database engine:
+
+| Value | Description |
+|-------|-------------|
+| `mssql` | Microsoft SQL Server (default) |
+| `postgres` | PostgreSQL |
+
+When `dbType` is omitted, the first available database type from your configuration is used.
+
+```bash
+# MSSQL (default)
+curl http://localhost:3000/api/databases
+
+# PostgreSQL
+curl "http://localhost:3000/api/databases?dbType=postgres"
+```
+
+To discover which database types are available, call:
+
+```bash
+curl http://localhost:3000/api/db-types
+```
+
+Response:
+
+```json
+{
+  "types": ["mssql", "postgres"],
+  "default": "mssql"
+}
+```
+
+## Authentication
+
+When `APP_API_KEY` is set (required in `NODE_ENV=production`), all `/api/*` routes require a key:
+
+```
+Authorization: Bearer <APP_API_KEY>
+```
+
+`X-API-Key` is also accepted. `/healthz` and `/readyz` are unauthenticated.
+
+CORS is same-origin by default. Set `CORS_ORIGIN` to a comma-separated allowlist if the UI is hosted separately.
+
+<Warning>
+Generate a long random `APP_API_KEY` and do not commit it. Terminate TLS at a reverse proxy in production.
+</Warning>
+
+## Response Format
+
+All successful responses return `application/json` (except `/api/dbml` which returns `text/plain`).
+
+### Success Response
+
+Responses vary by endpoint but follow a consistent pattern of wrapping data in a named key:
+
+```json
+{
+  "databases": ["master", "model", "msdb"]
+}
+```
+
+### Error Response
+
+```json
+{
+  "error": "Human-readable error message"
+}
+```
+
+| Status | Meaning |
+|--------|---------|
+| `400` | Missing or invalid query parameter |
+| `401` | Missing API key |
+| `403` | Invalid API key |
+| `404` | Requested resource not found (e.g., procedure not found) |
+| `429` | Rate limit exceeded |
+| `500` | Database connection error or query failure |
+
+## Common Query Parameters
+
+Several endpoints accept these common parameters:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `db` | string | Database name (required on most endpoints) |
+| `schema` | string | Schema name (defaults to `dbo` for MSSQL, `public` for PostgreSQL) |
+| `includeViews` | string | Set to `"true"` or `"1"` to include views alongside tables |
+
+## Rate Limiting
+
+`/api/*` is limited to 200 requests per minute per client. `/healthz` and `/readyz` are not rate limited.

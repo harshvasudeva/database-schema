@@ -1,0 +1,110 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "DB Explorer",
+  "colors": {
+    "primary": "#4f8ef7",
+    "light": "#7cabff",
+    "dark": "#2d6ce0"
+  },
+  "favicon": "/favicon.svg",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "index",
+              "getting-started",
+              "architecture",
+              "configuration"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "REST API",
+            "pages": [
+              "api-reference/introduction",
+              {
+                "group": "Endpoints",
+                "pages": [
+                  "api-reference/db-types",
+                  "api-reference/databases",
+                  "api-reference/tables",
+                  "api-reference/columns",
+                  "api-reference/schema",
+                  "api-reference/procedures",
+                  "api-reference/procedure-definition",
+                  "api-reference/dbml"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "MCP",
+        "groups": [
+          {
+            "group": "Model Context Protocol",
+            "pages": [
+              "mcp/overview",
+              "mcp/stdio-server",
+              "mcp/http-server",
+              {
+                "group": "Tools",
+                "pages": [
+                  "mcp/tools/list-databases",
+                  "mcp/tools/list-tables",
+                  "mcp/tools/list-procedures",
+                  "mcp/tools/get-procedure",
+                  "mcp/tools/get-schema"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Frontend",
+        "groups": [
+          {
+            "group": "Frontend",
+            "pages": [
+              "frontend/overview",
+              "frontend/database-browser",
+              "frontend/procedures-viewer",
+              "frontend/schema-diagram"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "logo": {
+    "light": "/logo/light.svg",
+    "dark": "/logo/dark.svg"
+  },
+  "appearance": {
+    "default": "dark"
+  },
+  "navbar": {
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/harshvasudeva/database-schema"
+    }
+  },
+  "footer": {
+    "socials": {}
+  },
+  "integrations": {},
+  "fonts": {
+    "family": "Inter"
+  }
+}

@@ -1,0 +1,1516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Schema &amp; ERD — DB Explorer</title>
+  <meta name="description" content="Interactive Database Schema Diagram, Table Explorer, and Foreign Key Relationships." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://unpkg.com/reactflow@11.10.1/dist/umd/index.js"></script>
+  <link href="https://unpkg.com/reactflow@11.10.1/dist/style.css" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:         #0d0f14;
+      --bg2:        #13161e;
+      --bg3:        #1a1e29;
+      --bg4:        #21273a;
+      --bg5:        #2a324b;
+      --border:     rgba(255,255,255,0.08);
+      --border2:    rgba(255,255,255,0.15);
+      --accent:     #4f8ef7;
+      --accent2:    #7c5af7;
+      --accent-glow: rgba(79,142,247,0.25);
+      --text:       #e8eaf2;
+      --text2:      #8b90a8;
+      --text3:      #555b75;
+      --success:    #3ecf8e;
+      --warning:    #f59e0b;
+      --danger:     #ef4444;
+      --pk-color:   #fbbf24;
+      --fk-color:   #34d399;
+      --radius:     8px;
+      --radius-sm:  5px;
+      --shadow:     0 4px 24px rgba(0,0,0,0.4);
+      --font:       'Inter', system-ui, -apple-system, sans-serif;
+      --mono:       'JetBrains Mono', monospace;
+    }
+    html, body { height: 100%; overflow: hidden; }
+    body { font-family: var(--font); background: var(--bg); color: var(--text); font-size: 13px; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--bg4); border-radius: 99px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--border2); }
+
+    /* Layout */
+    .app-root { display: flex; flex-direction: column; height: 100vh; width: 100vw; overflow: hidden; }
+
+    /* Top Bar */
+    .navbar {
+      height: 48px;
+      background: var(--bg2);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      gap: 12px;
+      flex-shrink: 0;
+      z-index: 40;
+    }
+    .nav-left, .nav-center, .nav-right { display: flex; align-items: center; gap: 8px; }
+    .nav-left { flex-shrink: 0; }
+    .nav-center { flex: 1; justify-content: center; max-width: 440px; }
+    .nav-right { flex-shrink: 0; margin-left: auto; }
+
+    .back-link {
+      display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px;
+      background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius-sm);
+      color: var(--text2); text-decoration: none; font-size: 12px; font-weight: 500;
+      transition: all 0.15s;
+    }
+    .back-link:hover { background: var(--bg4); color: var(--text); border-color: var(--border2); }
+    .brand-title { font-size: 13.5px; font-weight: 700; color: var(--text); display: flex; align-items: center; gap: 6px; margin-right: 4px; }
+
+    /* DB Type Switcher */
+    .db-type-group {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      padding: 2px;
+    }
+    .db-type-btn {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border: none;
+      background: transparent;
+      color: var(--text2);
+      cursor: pointer;
+      border-radius: 3px;
+      transition: all 0.15s;
+    }
+    .db-type-btn:hover { color: var(--text); background: var(--bg3); }
+    .db-type-btn.active { color: #fff; background: var(--accent); }
+
+    /* DB Select */
+    .db-picker {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg3);
+      border: 1px solid var(--border2);
+      border-radius: var(--radius-sm);
+      padding: 2px 8px;
+    }
+    .db-picker-label { font-size: 11px; color: var(--text3); font-weight: 600; text-transform: uppercase; }
+    .db-select {
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 3px 4px;
+    }
+    .db-select option { background: var(--bg2); color: var(--text); font-family: var(--mono); }
+
+    /* View Switcher Tabs */
+    .view-tabs {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 2px;
+    }
+    .view-tab-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 11px;
+      border: none;
+      background: transparent;
+      color: var(--text2);
+      cursor: pointer;
+      border-radius: 4px;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+    .view-tab-btn:hover { color: var(--text); background: var(--bg3); }
+    .view-tab-btn.active { color: #fff; background: var(--bg4); font-weight: 600; border: 1px solid var(--border2); box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
+    .badge-count {
+      font-size: 9.5px;
+      font-family: var(--mono);
+      background: rgba(255,255,255,0.08);
+      padding: 1px 5px;
+      border-radius: 99px;
+      color: var(--text2);
+    }
+    .view-tab-btn.active .badge-count { background: var(--accent); color: #fff; }
+
+    /* Search Box */
+    .search-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 4px 9px;
+      width: 170px;
+      transition: width 0.2s, border-color 0.2s;
+    }
+    .search-wrap:focus-within { width: 220px; border-color: var(--accent); }
+    .search-wrap input {
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-size: 11.5px;
+      width: 100%;
+    }
+    .search-wrap input::placeholder { color: var(--text3); }
+
+    /* Buttons */
+    .btn-action {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 5px 10px;
+      background: var(--bg3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text2);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .btn-action:hover { background: var(--bg4); color: var(--text); border-color: var(--border2); }
+    .btn-action.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+    /* Views Toggle */
+    .toggle-compact {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      color: var(--text2);
+      cursor: pointer;
+      user-select: none;
+    }
+    .toggle-compact input { display: none; }
+    .toggle-pill {
+      width: 24px;
+      height: 13px;
+      background: var(--bg4);
+      border: 1px solid var(--border2);
+      border-radius: 99px;
+      position: relative;
+      transition: background 0.2s;
+    }
+    .toggle-pill::after {
+      content: '';
+      position: absolute;
+      top: 1px; left: 1px;
+      width: 9px; height: 9px;
+      background: var(--text3);
+      border-radius: 50%;
+      transition: transform 0.2s, background 0.2s;
+    }
+    .toggle-compact input:checked + .toggle-pill { background: var(--accent); border-color: var(--accent); }
+    .toggle-compact input:checked + .toggle-pill::after { transform: translateX(11px); background: #fff; }
+
+    /* Stats chip */
+    .stats-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--text2);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 99px;
+      padding: 3px 9px;
+    }
+    .stats-chip span.sep { color: var(--text3); }
+
+    /* Main Viewport */
+    .viewport {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+      display: flex;
+      overflow: hidden;
+    }
+
+    /* ── Diagram ReactFlow Styling ── */
+    .flow-container { width: 100%; height: 100%; position: relative; background: var(--bg); }
+    
+    .table-node {
+      background: var(--bg2);
+      border: 1px solid var(--border2);
+      border-radius: var(--radius);
+      min-width: 210px;
+      max-width: 280px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+      font-family: var(--font);
+      transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+    }
+    .table-node:hover {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-glow), 0 8px 24px rgba(0,0,0,0.6);
+    }
+    .table-node.selected {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2.5px var(--accent), 0 8px 30px rgba(79,142,247,0.3);
+    }
+    .table-node.highlighted {
+      border-color: var(--success);
+      box-shadow: 0 0 0 2px rgba(62,207,142,0.4), 0 8px 24px rgba(0,0,0,0.6);
+    }
+    .table-node.dimmed {
+      opacity: 0.25;
+    }
+
+    .node-header {
+      padding: 7px 10px;
+      background: var(--bg3);
+      border-bottom: 1px solid var(--border);
+      border-radius: var(--radius) var(--radius) 0 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: grab;
+      gap: 6px;
+    }
+    .node-title {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+    .node-title .schema-prefix { color: var(--text3); font-weight: 400; font-size: 10.5px; }
+    .node-badges { display: flex; align-items: center; gap: 4px; }
+    .tag-view { font-size: 8px; font-weight: 700; color: var(--warning); background: rgba(245,158,11,0.15); border: 1px solid rgba(245,158,11,0.3); border-radius: 3px; padding: 1px 4px; }
+    .tag-fk-count { font-size: 8.5px; font-family: var(--mono); color: var(--fk-color); background: rgba(52,211,153,0.12); border: 1px solid rgba(52,211,153,0.25); border-radius: 3px; padding: 1px 4px; }
+
+    .node-body { max-height: 220px; overflow-y: auto; padding: 2px 0; }
+    .node-row {
+      display: flex;
+      align-items: center;
+      padding: 3px 8px;
+      font-family: var(--mono);
+      font-size: 10px;
+      gap: 6px;
+      border-bottom: 1px solid rgba(255,255,255,0.03);
+      position: relative;
+    }
+    .node-row:last-child { border-bottom: none; }
+    .node-row:hover { background: rgba(255,255,255,0.04); }
+    .col-name-text {
+      flex: 1;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .col-name-text.is-pk { font-weight: 600; color: #fff; }
+    .col-name-text.is-fk { color: #6ee7b7; }
+    .badge-pk { font-size: 7.5px; font-weight: 700; color: var(--pk-color); background: rgba(251,191,36,0.12); border: 1px solid rgba(251,191,36,0.3); border-radius: 2px; padding: 0 3px; }
+    .badge-fk {
+      font-size: 7.5px; font-weight: 700; color: var(--fk-color);
+      background: rgba(52,211,153,0.15); border: 1px solid rgba(52,211,153,0.35);
+      border-radius: 2px; padding: 0 3px; cursor: help;
+      display: inline-flex; align-items: center; gap: 2px;
+    }
+    .col-type-text { font-size: 9px; color: var(--accent2); margin-left: auto; white-space: nowrap; }
+    .more-cols-hint {
+      text-align: center; padding: 3px 0; font-size: 9.5px; color: var(--text3);
+      font-family: var(--mono); cursor: pointer;
+    }
+    .more-cols-hint:hover { color: var(--accent); background: rgba(79,142,247,0.06); }
+
+    /* Custom Handles */
+    .react-flow__handle {
+      width: 7px !important;
+      height: 7px !important;
+      background: var(--accent) !important;
+      border: 1px solid var(--bg) !important;
+    }
+
+    /* Diagram Floating Toolbar */
+    .diagram-controls {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg2);
+      border: 1px solid var(--border2);
+      border-radius: var(--radius);
+      padding: 4px 6px;
+      box-shadow: var(--shadow);
+    }
+    .ctrl-btn {
+      width: 26px;
+      height: 26px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg3);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text2);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .ctrl-btn:hover { background: var(--bg4); color: var(--text); }
+    .ctrl-btn svg { width: 13px; height: 13px; }
+    .schema-filter-select {
+      background: var(--bg3);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text);
+      font-size: 11px;
+      padding: 3px 6px;
+      outline: none;
+    }
+
+    /* ── Inspector Drawer / Sidebar ── */
+    .inspector-panel {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: 380px;
+      background: var(--bg2);
+      border-left: 1px solid var(--border2);
+      z-index: 25;
+      display: flex;
+      flex-direction: column;
+      box-shadow: -4px 0 24px rgba(0,0,0,0.5);
+      animation: slideLeft 0.18s ease;
+    }
+    @keyframes slideLeft {
+      from { transform: translateX(100%); }
+      to   { transform: translateX(0); }
+    }
+    .inspector-head {
+      padding: 12px 16px;
+      background: var(--bg3);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .inspector-title { font-size: 13px; font-weight: 700; font-family: var(--mono); color: #fff; }
+    .inspector-close {
+      background: none; border: none; color: var(--text3); cursor: pointer; padding: 4px;
+      border-radius: 4px; display: flex; align-items: center; justify-content: center;
+    }
+    .inspector-close:hover { color: var(--text); background: var(--bg4); }
+    .inspector-body { flex: 1; overflow-y: auto; padding: 14px 16px; }
+
+    .inspector-section { margin-bottom: 18px; }
+    .section-label {
+      font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;
+      color: var(--text3); margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between;
+    }
+    .rel-card {
+      background: var(--bg3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      margin-bottom: 6px;
+      font-family: var(--mono);
+      font-size: 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      transition: border-color 0.15s;
+    }
+    .rel-card:hover { border-color: var(--accent); }
+    .rel-row { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
+    .rel-link-text { display: flex; align-items: center; gap: 6px; overflow: hidden; }
+    .rel-arrow { color: var(--accent); font-weight: 700; flex-shrink: 0; }
+    .rel-table-btn {
+      color: var(--accent);
+      text-decoration: underline;
+      cursor: pointer;
+      font-weight: 600;
+      background: none;
+      border: none;
+      font-family: inherit;
+      font-size: inherit;
+      padding: 0;
+      text-align: left;
+    }
+    .rel-table-btn:hover { color: #fff; }
+    .rel-constraint-name { font-size: 9px; color: var(--text3); }
+
+    /* ── Table Grid View (Tab 2) ── */
+    .grid-view-container {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 24px;
+      width: 100%;
+      max-width: 1400px;
+      margin: 0 auto;
+    }
+    .table-list-grid { display: flex; flex-direction: column; gap: 12px; }
+    .table-card-item {
+      background: var(--bg2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .table-card-header {
+      padding: 10px 14px;
+      background: var(--bg3);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      user-select: none;
+    }
+    .table-card-header:hover { background: var(--bg4); }
+    .table-card-title {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .table-card-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.5px;
+      font-family: var(--mono);
+    }
+    .table-card-table th {
+      text-align: left; padding: 7px 12px; font-size: 10px; text-transform: uppercase;
+      color: var(--text3); background: var(--bg2); border-bottom: 1px solid var(--border);
+    }
+    .table-card-table td {
+      padding: 6px 12px; border-bottom: 1px solid rgba(255,255,255,0.03); vertical-align: middle;
+    }
+    .table-card-table tr:hover td { background: rgba(255,255,255,0.03); }
+
+    /* ── Relationships Matrix View (Tab 3) ── */
+    .matrix-container {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 24px;
+      width: 100%;
+      max-width: 1400px;
+      margin: 0 auto;
+    }
+    .matrix-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      background: var(--bg2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .matrix-table th {
+      text-align: left;
+      padding: 10px 14px;
+      background: var(--bg3);
+      border-bottom: 1px solid var(--border2);
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text2);
+    }
+    .matrix-table td {
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      vertical-align: middle;
+    }
+    .matrix-table tr:hover td { background: rgba(79,142,247,0.04); }
+
+    /* ── Slide-over Raw / DBML Drawer ── */
+    .drawer-overlay {
+      position: fixed;
+      top: 48px; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,0,0.6);
+      backdrop-filter: blur(4px);
+      z-index: 50;
+      display: flex;
+      justify-content: flex-end;
+    }
+    .drawer-content {
+      width: 540px;
+      max-width: 90vw;
+      height: 100%;
+      background: var(--bg2);
+      border-left: 1px solid var(--border2);
+      display: flex;
+      flex-direction: column;
+      box-shadow: -8px 0 32px rgba(0,0,0,0.6);
+      animation: slideLeft 0.2s ease;
+    }
+    .drawer-header {
+      padding: 12px 18px;
+      background: var(--bg3);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .drawer-tabs { display: flex; gap: 6px; }
+    .drawer-tab-btn {
+      padding: 4px 10px; font-size: 11.5px; font-weight: 600; border: none; background: transparent;
+      color: var(--text2); border-radius: 4px; cursor: pointer;
+    }
+    .drawer-tab-btn.active { color: #fff; background: var(--bg4); }
+    .drawer-textarea {
+      flex: 1;
+      background: var(--bg);
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.6;
+      padding: 14px 18px;
+      resize: none;
+    }
+    .drawer-footer {
+      padding: 10px 18px;
+      background: var(--bg3);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    /* Loader / Message */
+    .center-status {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      width: 100%;
+      gap: 12px;
+      color: var(--text2);
+    }
+    .spin {
+      width: 24px;
+      height: 24px;
+      border: 2.5px solid var(--bg4);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.6s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .tag-fk-link {
+      color: var(--fk-color);
+      text-decoration: underline;
+      cursor: pointer;
+      margin-left: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div id="root" class="app-root"></div>
+
+  <script src="api-client.js"></script>
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useCallback, useRef } = React;
+    const { ReactFlow, Controls, MiniMap, Background, MarkerType, useNodesState, useEdgesState, Handle, Position } = window.ReactFlow;
+
+    /* ── Custom ReactFlow Table Node ── */
+    const TableNode = ({ data, selected }) => {
+      const [expanded, setExpanded] = useState(false);
+      const isDimmed = data.isDimmed;
+      const isHighlighted = data.isHighlighted;
+      const columns = data.columns || [];
+      const visibleCols = expanded ? columns : columns.slice(0, 10);
+      const fkCount = columns.filter(c => c.isForeignKey === 'YES' || c.isFk).length;
+
+      return (
+        <div className={`table-node ${selected ? 'selected' : ''} ${isHighlighted ? 'highlighted' : ''} ${isDimmed ? 'dimmed' : ''}`}
+             onClick={() => data.onSelectTable && data.onSelectTable(data)}>
+          {/* Handles for connections */}
+          <Handle type="target" position={Position.Left} id="target" style={{ top: '50%', transform: 'translateY(-50%)' }} />
+          <Handle type="source" position={Position.Right} id="source" style={{ top: '50%', transform: 'translateY(-50%)' }} />
+
+          <div className="node-header">
+            <span className="node-title" title={`${data.schema}.${data.table}`}>
+              <span className="schema-prefix">{data.schema}.</span>{data.table}
+            </span>
+            <div className="node-badges">
+              {data.isView && <span className="tag-view">VIEW</span>}
+              {fkCount > 0 && <span className="tag-fk-count" title={`${fkCount} foreign key relations`}>{fkCount} FK</span>}
+            </div>
+          </div>
+
+          <div className="node-body">
+            {visibleCols.map((c, i) => {
+              const isPk = c.primaryKey === 'YES' || c.isPk;
+              const isFk = c.isForeignKey === 'YES' || c.isFk;
+              return (
+                <div key={i} className="node-row" title={c.foreignKey ? `FK → ${c.foreignKey.schema}.${c.foreignKey.table}(${c.foreignKey.column})` : ''}>
+                  {isPk && <span className="badge-pk">PK</span>}
+                  {isFk && <span className="badge-fk" title={c.foreignKey ? `FK → ${c.foreignKey.schema}.${c.foreignKey.table}.${c.foreignKey.column}` : 'FK'}>FK↗</span>}
+                  <span className={`col-name-text ${isPk ? 'is-pk' : ''} ${isFk ? 'is-fk' : ''}`}>{c.name}</span>
+                  <span className="col-type-text">{c.displayType || c.type}</span>
+                </div>
+              );
+            })}
+            {columns.length > 10 && (
+              <div className="more-cols-hint" onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }}>
+                {expanded ? '▲ show fewer' : `▼ +${columns.length - 10} more cols`}
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    };
+
+    const nodeTypes = { tableNode: TableNode };
+
+    function formatColType(c) {
+      if (c.maxLen) return `${c.type}(${c.maxLen === -1 ? 'max' : c.maxLen})`;
+      if (c.precision) return c.scale ? `${c.type}(${c.precision},${c.scale})` : `${c.type}(${c.precision})`;
+      return c.type;
+    }
+
+    /* ── Main App Component ── */
+    function App() {
+      const params = new URLSearchParams(window.location.search);
+      const [dbTypes, setDbTypes] = useState([]);
+      const [currentDbType, setCurrentDbType] = useState(params.get('dbType') || '');
+      const [databases, setDatabases] = useState([]);
+      const [selectedDb, setSelectedDb] = useState(params.get('db') || '');
+      const [includeViews, setIncludeViews] = useState(false);
+      const [viewMode, setViewMode] = useState('diagram'); // 'diagram' | 'tables' | 'relationships'
+      const [searchQuery, setSearchQuery] = useState('');
+      const [schemaFilter, setSchemaFilter] = useState('all');
+
+      const [loading, setLoading] = useState(false);
+      const [error, setError] = useState(null);
+      const [schemaData, setSchemaData] = useState({ tables: [], relationships: [] });
+      const [selectedTable, setSelectedTable] = useState(null);
+      const [showDrawer, setShowDrawer] = useState(false);
+      const [drawerTab, setDrawerTab] = useState('sql'); // 'sql' | 'dbml'
+      const [dbmlText, setDbmlText] = useState('');
+      const [copied, setCopied] = useState(false);
+
+      const [nodes, setNodes, onNodesChange] = useNodesState([]);
+      const [edges, setEdges, onEdgesChange] = useEdgesState([]);
+
+      function apiUrl(path) {
+        const sep = path.includes('?') ? '&' : '?';
+        return `${path}${sep}dbType=${encodeURIComponent(currentDbType)}`;
+      }
+
+      // 1. Initial Load: DB Types
+      useEffect(() => {
+        DbExplorerApi.apiFetch('/api/db-types')
+          .then(r => r.json())
+          .then(d => {
+            const types = d.types || [];
+            setDbTypes(types);
+            if (!currentDbType || !types.includes(currentDbType)) {
+              const def = d.default || types[0] || 'mssql';
+              setCurrentDbType(def);
+            }
+          })
+          .catch(() => setDbTypes(['mssql', 'postgres']));
+      }, []);
+
+      // 2. Load Databases when dbType changes
+      useEffect(() => {
+        if (!currentDbType) return;
+        DbExplorerApi.apiFetch(apiUrl('/api/databases'))
+          .then(r => r.json())
+          .then(d => {
+            const dbs = d.databases || [];
+            setDatabases(dbs);
+            const urlDb = params.get('db');
+            if (urlDb && dbs.includes(urlDb)) {
+              setSelectedDb(urlDb);
+            } else if (dbs.length > 0 && (!selectedDb || !dbs.includes(selectedDb))) {
+              setSelectedDb(dbs[0]);
+            }
+          })
+          .catch(e => setError('Failed to load databases: ' + e.message));
+      }, [currentDbType]);
+
+      // 3. Update URL without full reload
+      const syncUrl = (db, type) => {
+        const u = new URL(window.location);
+        if (db) u.searchParams.set('db', db);
+        if (type) u.searchParams.set('dbType', type);
+        history.replaceState(null, '', u);
+      };
+
+      // 4. Fetch Schema Data
+      const loadSchema = useCallback(async (db, type, views) => {
+        if (!db || !type) return;
+        setLoading(true);
+        setError(null);
+        setSelectedTable(null);
+        syncUrl(db, type);
+
+        try {
+          const res = await DbExplorerApi.apiFetch(apiUrl(`/api/schema?db=${encodeURIComponent(db)}&includeViews=${views}`));
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Failed to fetch schema');
+
+          const tables = (data.tables || []).map(t => ({
+            ...t,
+            id: `${t.schema}.${t.table}`,
+            columns: (t.columns || []).map(c => ({
+              ...c,
+              displayType: formatColType(c)
+            }))
+          }));
+
+          const relationships = data.relationships || [];
+          setSchemaData({ tables, relationships });
+
+          // Also prefetch DBML in background
+          DbExplorerApi.apiFetch(apiUrl(`/api/dbml?db=${encodeURIComponent(db)}&includeViews=${views}`))
+            .then(r => r.text())
+            .then(t => setDbmlText(t))
+            .catch(() => {});
+
+        } catch (err) {
+          setError(err.message);
+          setSchemaData({ tables: [], relationships: [] });
+        } finally {
+          setLoading(false);
+        }
+      }, [currentDbType]);
+
+      // Trigger load when selectedDb, currentDbType, or includeViews changes
+      useEffect(() => {
+        if (selectedDb && currentDbType) {
+          loadSchema(selectedDb, currentDbType, includeViews);
+        }
+      }, [selectedDb, currentDbType, includeViews]);
+
+      // Calculate unique schemas
+      const availableSchemas = useMemo(() => {
+        const s = new Set();
+        (schemaData.tables || []).forEach(t => s.add(t.schema));
+        return Array.from(s);
+      }, [schemaData.tables]);
+
+      // Build Diagram Nodes & Edges
+      const buildLayout = useCallback((tables, rels, activeSchema, filterQuery, activeTableId) => {
+        let filteredTables = tables;
+        if (activeSchema && activeSchema !== 'all') {
+          filteredTables = filteredTables.filter(t => t.schema === activeSchema);
+        }
+        if (filterQuery) {
+          const q = filterQuery.toLowerCase();
+          filteredTables = filteredTables.filter(t => 
+            t.table.toLowerCase().includes(q) || 
+            t.schema.toLowerCase().includes(q) ||
+            t.columns.some(c => c.name.toLowerCase().includes(q))
+          );
+        }
+
+        const tableIdSet = new Set(filteredTables.map(t => t.id));
+
+        // Find connected tables if a table is selected
+        const connectedTableIds = new Set();
+        if (activeTableId) {
+          connectedTableIds.add(activeTableId);
+          rels.forEach(r => {
+            const fromId = `${r.fromSchema}.${r.fromTable}`;
+            const toId = `${r.toSchema}.${r.toTable}`;
+            if (fromId === activeTableId) connectedTableIds.add(toId);
+            if (toId === activeTableId) connectedTableIds.add(fromId);
+          });
+        }
+
+        // Layout in smart grid
+        const cols = Math.max(1, Math.ceil(Math.sqrt(filteredTables.length * 1.5)));
+        const cellW = 320;
+        const cellH = 260;
+
+        const newNodes = filteredTables.map((t, idx) => {
+          const row = Math.floor(idx / cols);
+          const col = idx % cols;
+          const isSelected = t.id === activeTableId;
+          const isConnected = connectedTableIds.has(t.id);
+          const isDimmed = activeTableId && !isConnected;
+
+          return {
+            id: t.id,
+            type: 'tableNode',
+            position: { x: col * cellW + 40, y: row * cellH + 60 },
+            data: {
+              schema: t.schema,
+              table: t.table,
+              id: t.id,
+              isView: t.type === 'VIEW',
+              columns: t.columns,
+              isHighlighted: isConnected && !isSelected,
+              isDimmed: isDimmed,
+              onSelectTable: (tbl) => {
+                setSelectedTable(tbl);
+              }
+            }
+          };
+        });
+
+        // Edges
+        const newEdges = rels
+          .filter(r => tableIdSet.has(`${r.fromSchema}.${r.fromTable}`) && tableIdSet.has(`${r.toSchema}.${r.toTable}`))
+          .map((r, i) => {
+            const fromId = `${r.fromSchema}.${r.fromTable}`;
+            const toId = `${r.toSchema}.${r.toTable}`;
+            const isDirectRel = activeTableId && (fromId === activeTableId || toId === activeTableId);
+            const isDimmed = activeTableId && !isDirectRel;
+
+            return {
+              id: `edge-${i}-${r.name || ''}`,
+              source: fromId,
+              target: toId,
+              type: 'smoothstep',
+              animated: isDirectRel,
+              style: {
+                stroke: isDirectRel ? '#3ecf8e' : (isDimmed ? 'rgba(79,142,247,0.1)' : 'rgba(79,142,247,0.45)'),
+                strokeWidth: isDirectRel ? 2.5 : 1.3,
+              },
+              markerEnd: {
+                type: MarkerType.ArrowClosed,
+                color: isDirectRel ? '#3ecf8e' : '#4f8ef7',
+                width: 14,
+                height: 14,
+              },
+              label: isDirectRel ? `${r.fromColumn} → ${r.toColumn}` : undefined,
+              labelStyle: { fill: '#3ecf8e', fontSize: 10, fontFamily: 'var(--mono)', fontWeight: 600 },
+              labelBgStyle: { fill: '#13161e', fillOpacity: 0.9, stroke: '#3ecf8e', strokeWidth: 0.5 },
+            };
+          });
+
+        return { nodes: newNodes, edges: newEdges };
+      }, []);
+
+      // Update nodes/edges whenever schemaData, schemaFilter, searchQuery, or selectedTable changes
+      useEffect(() => {
+        if (!schemaData.tables) return;
+        const { nodes: ns, edges: es } = buildLayout(
+          schemaData.tables,
+          schemaData.relationships || [],
+          schemaFilter,
+          searchQuery,
+          selectedTable?.id
+        );
+        setNodes(ns);
+        setEdges(es);
+      }, [schemaData, schemaFilter, searchQuery, selectedTable]);
+
+      // Jump to table helper
+      const jumpToTable = (targetSchema, targetTable) => {
+        const targetId = `${targetSchema}.${targetTable}`;
+        const target = schemaData.tables.find(t => t.id === targetId);
+        if (target) {
+          setSelectedTable(target);
+        }
+      };
+
+      // Raw Schema generator for copy-paste
+      const rawSchemaText = useMemo(() => {
+        if (!schemaData.tables || schemaData.tables.length === 0) return '';
+        const now = new Date().toLocaleString('en-GB', { hour12: false });
+        let out = `-- ============================================================\n`;
+        out += `-- Database: ${selectedDb}\n`;
+        out += `-- Generated: ${now}\n`;
+        out += `-- Tables: ${schemaData.tables.length}, Foreign Keys: ${(schemaData.relationships || []).length}\n`;
+        out += `-- ============================================================\n\n`;
+
+        for (const t of schemaData.tables) {
+          const typeLabel = t.type === 'VIEW' ? 'VIEW' : 'TABLE';
+          out += `${typeLabel} [${t.schema}].[${t.table}]\n`;
+          out += `${'─'.repeat(60)}\n`;
+          for (const c of t.columns) {
+            const nullStr = c.nullable === 'NO' ? 'NOT NULL' : 'NULL    ';
+            const pkStr = c.primaryKey === 'YES' ? ' [PK]' : '';
+            const fkStr = c.foreignKey ? ` [FK -> ${c.foreignKey.table}.${c.foreignKey.column}]` : '';
+            const defStr = c.default ? ` DEFAULT ${c.default}` : '';
+            out += `  ${c.name.padEnd(24)} ${(c.displayType || c.type).padEnd(20)} ${nullStr}${pkStr}${fkStr}${defStr}\n`;
+          }
+          out += `\n`;
+        }
+
+        if (schemaData.relationships && schemaData.relationships.length > 0) {
+          out += `-- ============================================================\n`;
+          out += `-- FOREIGN KEY CONSTRAINTS\n`;
+          out += `-- ============================================================\n`;
+          for (const r of schemaData.relationships) {
+            out += `ALTER TABLE [${r.fromSchema}].[${r.fromTable}] ADD CONSTRAINT [${r.name}] FOREIGN KEY ([${r.fromColumn}]) REFERENCES [${r.toSchema}].[${r.toTable}]([${r.toColumn}]);\n`;
+          }
+        }
+        return out;
+      }, [schemaData, selectedDb]);
+
+      // Copy Helper
+      const handleCopy = (text) => {
+        navigator.clipboard.writeText(text);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      };
+
+      // Filtered lists for Tab 2 and Tab 3
+      const filteredTablesList = useMemo(() => {
+        const q = searchQuery.toLowerCase();
+        return (schemaData.tables || []).filter(t => {
+          const matchesSchema = schemaFilter === 'all' || t.schema === schemaFilter;
+          const matchesSearch = !q || t.table.toLowerCase().includes(q) || t.schema.toLowerCase().includes(q) || t.columns.some(c => c.name.toLowerCase().includes(q));
+          return matchesSchema && matchesSearch;
+        });
+      }, [schemaData.tables, schemaFilter, searchQuery]);
+
+      const filteredRelationships = useMemo(() => {
+        const q = searchQuery.toLowerCase();
+        return (schemaData.relationships || []).filter(r => {
+          if (!q) return true;
+          return (
+            r.fromTable.toLowerCase().includes(q) ||
+            r.toTable.toLowerCase().includes(q) ||
+            r.fromColumn.toLowerCase().includes(q) ||
+            r.toColumn.toLowerCase().includes(q) ||
+            (r.name && r.name.toLowerCase().includes(q))
+          );
+        });
+      }, [schemaData.relationships, searchQuery]);
+
+      // Total counts
+      const totalCols = useMemo(() => (schemaData.tables || []).reduce((s, t) => s + t.columns.length, 0), [schemaData.tables]);
+      const totalRels = (schemaData.relationships || []).length;
+
+      return (
+        <div className="app-root">
+          {/* Top Navbar */}
+          <header className="navbar">
+            <div className="nav-left">
+              <a href="/" className="back-link">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M10 13L5 8L10 3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                DB Explorer
+              </a>
+              <span className="brand-title">Schema &amp; ERD</span>
+
+              {/* DB Type Switcher */}
+              {dbTypes.length > 1 && (
+                <div className="db-type-group">
+                  {dbTypes.map(t => (
+                    <button
+                      key={t}
+                      className={`db-type-btn ${t === currentDbType ? 'active' : ''}`}
+                      onClick={() => { setCurrentDbType(t); syncUrl(selectedDb, t); }}
+                    >
+                      {t === 'mssql' ? 'MSSQL' : t === 'postgres' ? 'Postgres' : t.replace('postgres:', 'PG: ')}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Single DB Dropdown */}
+              <div className="db-picker">
+                <span className="db-picker-label">DB:</span>
+                <select
+                  className="db-select"
+                  value={selectedDb}
+                  onChange={(e) => setSelectedDb(e.target.value)}
+                >
+                  {databases.map(db => (
+                    <option key={db} value={db}>{db}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Views Toggle */}
+              <label className="toggle-compact" title="Include database views">
+                <input
+                  type="checkbox"
+                  checked={includeViews}
+                  onChange={(e) => setIncludeViews(e.target.checked)}
+                />
+                <span className="toggle-pill"></span>
+                <span>Views</span>
+              </label>
+            </div>
+
+            {/* View Mode Switcher */}
+            <div className="nav-center">
+              <div className="view-tabs">
+                <button
+                  className={`view-tab-btn ${viewMode === 'diagram' ? 'active' : ''}`}
+                  onClick={() => setViewMode('diagram')}
+                >
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><circle cx="4" cy="4" r="2.5" stroke="currentColor" strokeWidth="1.3"/><circle cx="12" cy="4" r="2.5" stroke="currentColor" strokeWidth="1.3"/><circle cx="8" cy="12" r="2.5" stroke="currentColor" strokeWidth="1.3"/><path d="M4 6.5L8 9.5M12 6.5L8 9.5" stroke="currentColor" strokeWidth="1.2"/></svg>
+                  Interactive ERD
+                </button>
+                <button
+                  className={`view-tab-btn ${viewMode === 'tables' ? 'active' : ''}`}
+                  onClick={() => setViewMode('tables')}
+                >
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><rect x="2" y="2" width="12" height="12" rx="2" stroke="currentColor" strokeWidth="1.3"/><path d="M2 6H14M6 6V14" stroke="currentColor" strokeWidth="1.3"/></svg>
+                  Tables &amp; Schema
+                  <span className="badge-count">{schemaData.tables.length}</span>
+                </button>
+                <button
+                  className={`view-tab-btn ${viewMode === 'relationships' ? 'active' : ''}`}
+                  onClick={() => setViewMode('relationships')}
+                >
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M3 8H13M10 5L13 8L10 11" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                  Foreign Keys
+                  <span className="badge-count" style={{ color: totalRels > 0 ? '#34d399' : undefined }}>{totalRels}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Right Tools */}
+            <div className="nav-right">
+              <div className="search-wrap">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="6.5" cy="6.5" r="4.5" stroke="currentColor" strokeWidth="1.4"/><path d="M10 10L14 14" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg>
+                <input
+                  type="text"
+                  placeholder="Filter tables, cols, FKs…"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+                {searchQuery && (
+                  <span style={{cursor:'pointer', color:'var(--text3)'}} onClick={() => setSearchQuery('')}>✕</span>
+                )}
+              </div>
+
+              <div className="stats-chip">
+                <span>{schemaData.tables.length} tbls</span>
+                <span className="sep">•</span>
+                <span>{totalCols} cols</span>
+                <span className="sep">•</span>
+                <span style={{ color: totalRels > 0 ? '#34d399' : undefined }}>{totalRels} FKs</span>
+              </div>
+
+              <button
+                className={`btn-action ${showDrawer ? 'active' : ''}`}
+                onClick={() => setShowDrawer(!showDrawer)}
+                title="View & Export raw SQL schema and DBML"
+              >
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><rect x="3" y="2" width="10" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.3"/><path d="M6 5H10M6 8H10M6 11H8" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/></svg>
+                Raw / DBML
+              </button>
+            </div>
+          </header>
+
+          {/* Main Content Area */}
+          <main className="viewport">
+            {loading ? (
+              <div className="center-status">
+                <div className="spin"></div>
+                <p>Loading schema &amp; foreign key relationships for <strong>{selectedDb}</strong>…</p>
+              </div>
+            ) : error ? (
+              <div className="center-status" style={{ color: 'var(--danger)' }}>
+                <p>⚠ {error}</p>
+                <button className="btn-action" onClick={() => loadSchema(selectedDb, currentDbType, includeViews)}>Retry</button>
+              </div>
+            ) : (
+              <>
+                {/* ── 1. Interactive Diagram View ── */}
+                {viewMode === 'diagram' && (
+                  <div className="flow-container">
+                    {/* Diagram Toolbar */}
+                    <div className="diagram-controls">
+                      {availableSchemas.length > 1 && (
+                        <select
+                          className="schema-filter-select"
+                          value={schemaFilter}
+                          onChange={(e) => setSchemaFilter(e.target.value)}
+                        >
+                          <option value="all">All Schemas ({availableSchemas.length})</option>
+                          {availableSchemas.map(s => <option key={s} value={s}>Schema: {s}</option>)}
+                        </select>
+                      )}
+                      <button
+                        className="ctrl-btn"
+                        title="Reset selection / focus"
+                        onClick={() => setSelectedTable(null)}
+                      >
+                        <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.3"/><path d="M5 8H11" stroke="currentColor" strokeWidth="1.3"/></svg>
+                      </button>
+                    </div>
+
+                    <ReactFlow
+                      nodes={nodes}
+                      edges={edges}
+                      onNodesChange={onNodesChange}
+                      onEdgesChange={onEdgesChange}
+                      nodeTypes={nodeTypes}
+                      fitView
+                      minZoom={0.1}
+                      maxZoom={1.5}
+                      attributionPosition="bottom-left"
+                    >
+                      <Background color="#1f2433" gap={20} size={1} />
+                      <Controls showInteractive={false} className="react-flow__controls" />
+                      <MiniMap
+                        nodeColor={() => '#2a324b'}
+                        maskColor="rgba(13, 15, 20, 0.7)"
+                        className="react-flow__minimap"
+                      />
+                    </ReactFlow>
+
+                    {/* Table Details Inspector Panel */}
+                    {selectedTable && (
+                      <aside className="inspector-panel">
+                        <div className="inspector-head">
+                          <div>
+                            <div className="inspector-title">
+                              <span style={{ color: 'var(--text3)' }}>{selectedTable.schema}.</span>{selectedTable.table}
+                            </div>
+                            <div style={{ fontSize: '10.5px', color: 'var(--text2)', marginTop: '2px' }}>
+                              {selectedTable.columns.length} columns • {selectedTable.type}
+                            </div>
+                          </div>
+                          <button className="inspector-close" onClick={() => setSelectedTable(null)}>✕</button>
+                        </div>
+
+                        <div className="inspector-body">
+                          {/* Outgoing Foreign Keys */}
+                          <div className="inspector-section">
+                            <div className="section-label">
+                              <span>Outgoing Foreign Keys (References)</span>
+                              <span className="badge-count">
+                                {selectedTable.columns.filter(c => c.isForeignKey === 'YES' || c.foreignKey).length}
+                              </span>
+                            </div>
+                            {selectedTable.columns.filter(c => c.isForeignKey === 'YES' || c.foreignKey).length === 0 ? (
+                              <div style={{ fontSize: '11px', color: 'var(--text3)' }}>No outgoing foreign keys defined in this table.</div>
+                            ) : (
+                              selectedTable.columns
+                                .filter(c => c.isForeignKey === 'YES' || c.foreignKey)
+                                .map((c, i) => (
+                                  <div key={i} className="rel-card">
+                                    <div className="rel-row">
+                                      <span style={{ fontWeight: 600, color: '#6ee7b7' }}>{c.name}</span>
+                                      <span className="rel-arrow">➔</span>
+                                      <button
+                                        className="rel-table-btn"
+                                        onClick={() => jumpToTable(c.foreignKey.schema, c.foreignKey.table)}
+                                        title={`Jump to ${c.foreignKey.schema}.${c.foreignKey.table}`}
+                                      >
+                                        {c.foreignKey.schema}.{c.foreignKey.table} ({c.foreignKey.column})
+                                      </button>
+                                    </div>
+                                    {c.foreignKey.name && (
+                                      <div className="rel-constraint-name">{c.foreignKey.name}</div>
+                                    )}
+                                  </div>
+                                ))
+                            )}
+                          </div>
+
+                          {/* Incoming Foreign Keys (Referenced By) */}
+                          <div className="inspector-section">
+                            {(() => {
+                              const incoming = (schemaData.relationships || []).filter(
+                                r => r.toSchema === selectedTable.schema && r.toTable === selectedTable.table
+                              );
+                              return (
+                                <>
+                                  <div className="section-label">
+                                    <span>Referenced By (Incoming FKs)</span>
+                                    <span className="badge-count">{incoming.length}</span>
+                                  </div>
+                                  {incoming.length === 0 ? (
+                                    <div style={{ fontSize: '11px', color: 'var(--text3)' }}>No other tables reference this table.</div>
+                                  ) : (
+                                    incoming.map((r, i) => (
+                                      <div key={i} className="rel-card">
+                                        <div className="rel-row">
+                                          <button
+                                            className="rel-table-btn"
+                                            onClick={() => jumpToTable(r.fromSchema, r.fromTable)}
+                                            title={`Jump to ${r.fromSchema}.${r.fromTable}`}
+                                          >
+                                            {r.fromSchema}.{r.fromTable}
+                                          </button>
+                                          <span style={{ color: 'var(--text3)', fontSize: '10px' }}>({r.fromColumn})</span>
+                                          <span className="rel-arrow">➔</span>
+                                          <span style={{ color: '#fff' }}>{r.toColumn}</span>
+                                        </div>
+                                        {r.name && <div className="rel-constraint-name">{r.name}</div>}
+                                      </div>
+                                    ))
+                                  )}
+                                </>
+                              );
+                            })()}
+                          </div>
+
+                          {/* Columns List */}
+                          <div className="inspector-section">
+                            <div className="section-label">All Columns ({selectedTable.columns.length})</div>
+                            <table style={{ width: '100%', fontSize: '11px', fontFamily: 'var(--mono)', borderCollapse: 'collapse' }}>
+                              <tbody>
+                                {selectedTable.columns.map((c, i) => (
+                                  <tr key={i} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                                    <td style={{ padding: '5px 0' }}>
+                                      {c.primaryKey === 'YES' && <span className="badge-pk" style={{ marginRight: '4px' }}>PK</span>}
+                                      {c.isForeignKey === 'YES' && <span className="badge-fk" style={{ marginRight: '4px' }}>FK</span>}
+                                      <span style={{ color: c.primaryKey === 'YES' ? '#fff' : 'var(--text)' }}>{c.name}</span>
+                                    </td>
+                                    <td style={{ padding: '5px 0', color: 'var(--accent2)', textAlign: 'right' }}>
+                                      {c.displayType || c.type}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      </aside>
+                    )}
+                  </div>
+                )}
+
+                {/* ── 2. Tables & Schema View (Tab 2) ── */}
+                {viewMode === 'tables' && (
+                  <div className="grid-view-container">
+                    <div className="table-list-grid">
+                      {filteredTablesList.map(t => {
+                        const fkCols = t.columns.filter(c => c.isForeignKey === 'YES' || c.foreignKey);
+                        return (
+                          <div key={t.id} className="table-card-item">
+                            <div className="table-card-header">
+                              <div className="table-card-title">
+                                <span style={{ color: 'var(--text3)' }}>{t.schema}.</span>
+                                <span style={{ color: '#fff' }}>{t.table}</span>
+                                {t.type === 'VIEW' && <span className="tag-view">VIEW</span>}
+                                <span className="badge-count">{t.columns.length} cols</span>
+                                {fkCols.length > 0 && <span className="tag-fk-count">{fkCols.length} FK</span>}
+                              </div>
+                              <button
+                                className="btn-action"
+                                onClick={() => {
+                                  setSelectedTable(t);
+                                  setViewMode('diagram');
+                                }}
+                              >
+                                <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="4" cy="4" r="2"/><circle cx="12" cy="4" r="2"/><circle cx="8" cy="12" r="2"/><path d="M4 6L8 10M12 6L8 10" stroke="currentColor"/></svg>
+                                Focus in Diagram
+                              </button>
+                            </div>
+                            <table className="table-card-table">
+                              <thead>
+                                <tr>
+                                  <th>Column</th>
+                                  <th>Data Type</th>
+                                  <th>Nullable</th>
+                                  <th>Default</th>
+                                  <th>Relationship / Constraint</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {t.columns.map((c, i) => (
+                                  <tr key={i}>
+                                    <td>
+                                      {c.primaryKey === 'YES' && <span className="badge-pk" style={{ marginRight: '6px' }}>PK</span>}
+                                      {c.isForeignKey === 'YES' && <span className="badge-fk" style={{ marginRight: '6px' }}>FK</span>}
+                                      <span style={{ fontWeight: c.primaryKey === 'YES' || c.isForeignKey === 'YES' ? '600' : 'normal' }}>{c.name}</span>
+                                    </td>
+                                    <td style={{ color: 'var(--accent2)' }}>{c.displayType || c.type}</td>
+                                    <td style={{ color: c.nullable === 'NO' ? 'var(--success)' : 'var(--text3)' }}>
+                                      {c.nullable === 'NO' ? 'NOT NULL' : 'NULL'}
+                                    </td>
+                                    <td style={{ color: 'var(--text3)', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                      {c.default || '—'}
+                                    </td>
+                                    <td>
+                                      {c.foreignKey ? (
+                                        <span
+                                          className="tag-fk-link"
+                                          onClick={() => jumpToTable(c.foreignKey.schema, c.foreignKey.table)}
+                                          title={`Constraint: ${c.foreignKey.name || ''}`}
+                                        >
+                                          ➔ {c.foreignKey.schema}.{c.foreignKey.table}({c.foreignKey.column})
+                                        </span>
+                                      ) : '—'}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* ── 3. Relationships Matrix View (Tab 3) ── */}
+                {viewMode === 'relationships' && (
+                  <div className="matrix-container">
+                    <div style={{ marginBottom: '14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <h2 style={{ fontSize: '15px', fontWeight: '700' }}>
+                        Foreign Key Relationships Matrix ({filteredRelationships.length})
+                      </h2>
+                      <span style={{ fontSize: '11.5px', color: 'var(--text2)' }}>
+                        Showing all referential integrity foreign keys between tables
+                      </span>
+                    </div>
+
+                    {filteredRelationships.length === 0 ? (
+                      <div className="center-status" style={{ padding: '60px 0' }}>
+                        <p style={{ color: 'var(--text3)' }}>No foreign key relationships found matching your query.</p>
+                      </div>
+                    ) : (
+                      <table className="matrix-table">
+                        <thead>
+                          <tr>
+                            <th>#</th>
+                            <th>Source Table &amp; Column (FK)</th>
+                            <th></th>
+                            <th>Referenced Target Table &amp; Column (PK)</th>
+                            <th>Constraint Name</th>
+                            <th>Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredRelationships.map((r, i) => (
+                            <tr key={i}>
+                              <td style={{ color: 'var(--text3)', width: '40px' }}>{i + 1}</td>
+                              <td>
+                                <strong style={{ color: '#fff' }}>{r.fromSchema}.{r.fromTable}</strong>
+                                <span style={{ color: '#34d399', marginLeft: '6px' }}>({r.fromColumn})</span>
+                              </td>
+                              <td style={{ textAlign: 'center', color: 'var(--accent)', fontWeight: '700' }}>
+                                ──FK──➔
+                              </td>
+                              <td>
+                                <strong style={{ color: '#fff' }}>{r.toSchema}.{r.toTable}</strong>
+                                <span style={{ color: 'var(--pk-color)', marginLeft: '6px' }}>({r.toColumn})</span>
+                              </td>
+                              <td style={{ color: 'var(--text3)', fontSize: '11px' }}>
+                                {r.name || '—'}
+                              </td>
+                              <td>
+                                <button
+                                  className="btn-action"
+                                  onClick={() => {
+                                    jumpToTable(r.fromSchema, r.fromTable);
+                                    setViewMode('diagram');
+                                  }}
+                                >
+                                  View on ERD
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </main>
+
+          {/* ── Slide-over Drawer for Raw Text / DBML ── */}
+          {showDrawer && (
+            <div className="drawer-overlay" onClick={() => setShowDrawer(false)}>
+              <div className="drawer-content" onClick={(e) => e.stopPropagation()}>
+                <div className="drawer-header">
+                  <div className="drawer-tabs">
+                    <button
+                      className={`drawer-tab-btn ${drawerTab === 'sql' ? 'active' : ''}`}
+                      onClick={() => setDrawerTab('sql')}
+                    >
+                      Raw Schema (SQL/Text)
+                    </button>
+                    <button
+                      className={`drawer-tab-btn ${drawerTab === 'dbml' ? 'active' : ''}`}
+                      onClick={() => setDrawerTab('dbml')}
+                    >
+                      DBML (dbdocs.io)
+                    </button>
+                  </div>
+                  <button className="inspector-close" onClick={() => setShowDrawer(false)}>✕</button>
+                </div>
+
+                <textarea
+                  className="drawer-textarea"
+                  readOnly
+                  value={drawerTab === 'sql' ? rawSchemaText : dbmlText}
+                />
+
+                <div className="drawer-footer">
+                  <span style={{ fontSize: '11px', color: 'var(--text3)' }}>
+                    {drawerTab === 'sql' ? `${schemaData.tables.length} tables schema dump` : 'Database Markup Language'}
+                  </span>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      className="btn-action"
+                      onClick={() => handleCopy(drawerTab === 'sql' ? rawSchemaText : dbmlText)}
+                    >
+                      {copied ? '✓ Copied!' : '📋 Copy All'}
+                    </button>
+                    {drawerTab === 'dbml' && (
+                      <button
+                        className="btn-action"
+                        onClick={() => {
+                          const blob = new Blob([dbmlText], { type: 'text/plain' });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = `${selectedDb}.dbml`;
+                          a.click();
+                        }}
+                      >
+                        💾 Download .dbml
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>

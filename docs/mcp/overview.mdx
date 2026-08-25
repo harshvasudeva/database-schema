@@ -1,0 +1,89 @@
+---
+title: MCP Overview
+description: Introduction to the Model Context Protocol integration in DB Explorer, supporting both MSSQL and PostgreSQL.
+---
+
+# Model Context Protocol (MCP)
+
+The [Model Context Protocol](https://modelcontextprotocol.io/) enables AI assistants to interact with external tools and data sources. DB Explorer provides two MCP server implementations that expose 5 schema tools, with support for both MSSQL and PostgreSQL. Row data is not available.
+
+## Two Transport Modes
+
+| Server | Entry Point | Transport | Auth | Use Case |
+|--------|-------------|-----------|------|----------|
+| **STDIO** | `mcp.js` | stdin/stdout | Process-level | Local AI clients (Claude Desktop, Cursor, Gemini) |
+| **HTTP** | `mcp-http.js` | HTTP + SSE | API Key | Remote or web-based AI agents |
+
+Both servers expose the **exact same 5 tools** with identical parameters and return values.
+
+## Multi-Database Support
+
+All MCP tools accept an optional `dbType` parameter:
+
+| Value | Description | Default Schema |
+|-------|-------------|---------------|
+| `mssql` | Microsoft SQL Server | `dbo` |
+| `postgres` | PostgreSQL | `public` |
+
+When `dbType` is omitted, the first available database type from your configuration is used.
+
+## Available Tools
+
+| Tool | Description | Required Params |
+|------|-------------|-----------------|
+| [`list_databases`](/mcp/tools/list-databases) | List all online databases | — |
+| [`list_tables`](/mcp/tools/list-tables) | List tables in a database | `db` |
+| [`list_procedures`](/mcp/tools/list-procedures) | List stored procedures | `db` |
+| [`get_procedure`](/mcp/tools/get-procedure) | Get procedure SQL source | `db`, `schema`, `name` |
+| [`get_schema`](/mcp/tools/get-schema) | Full schema dump | `db` |
+
+## Tool Response Format
+
+All MCP tool responses follow the MCP content format:
+
+**Success:**
+```json
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"databases\": [\"master\", \"model\"]}"
+    }
+  ]
+}
+```
+
+**Error:**
+```json
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "Error handling tool list_databases: ConnectionError: ..."
+    }
+  ],
+  "isError": true
+}
+```
+
+## Server Identity
+
+| Property | Value |
+|----------|-------|
+| Name | `db-explorer-mcp` |
+| Version | `2.0.0` |
+| Capabilities | `tools` |
+
+## Choosing a Transport
+
+- **Use STDIO** when the AI client runs on the same machine and can spawn child processes (Claude Desktop, Cursor, VS Code extensions)
+- **Use HTTP** when the AI client is remote, web-based, or needs API key authentication (custom agents, webhooks, cloud deployments)
+
+<CardGroup cols={2}>
+  <Card title="STDIO Server" href="/mcp/stdio-server">
+    Local AI client integration via stdin/stdout
+  </Card>
+  <Card title="HTTP Server" href="/mcp/http-server">
+    Remote integration with API key authentication
+  </Card>
+</CardGroup>

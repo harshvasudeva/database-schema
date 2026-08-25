@@ -1,0 +1,126 @@
+---
+title: Getting Started
+description: Set up DB Explorer in minutes — install, configure, and run with MSSQL and/or PostgreSQL.
+---
+
+# Getting Started
+
+## Prerequisites
+
+- **Node.js** v16 or later
+- **npm** or **bun** package manager
+- Access to a Microsoft SQL Server and/or PostgreSQL instance (on-premise or cloud)
+
+<Note>
+You only need one database engine configured. Both can be used simultaneously if desired.
+</Note>
+
+## Installation
+
+```bash
+# Clone the repository
+git clone https://github.com/harshvasudeva/database-schema.git
+cd database-schema
+
+# Install dependencies
+npm install
+```
+
+## Environment Configuration
+
+Copy the example environment file and fill in your database credentials:
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` with your values:
+
+```env .env
+# MSSQL Server Connection (required for MSSQL support)
+HOST=your_mssql_host
+PORT=1433
+DB_USER=your_username
+PASS=your_password
+
+# PostgreSQL Connection (required for PostgreSQL support)
+POSTGRES_URL="postgresql://user@host:5432/defaultdb"
+POSTGRES_PASSWORD=your_pg_password
+
+# Web Application
+APP_PORT=3000
+APP_API_KEY=your-app-api-key
+
+# MCP HTTP Server (required only for mcp-http.js)
+MCP_PORT=3001
+MCP_API_KEY=your-secret-api-key
+```
+
+<Warning>
+**Never commit `.env` to version control.** It is included in `.gitignore` by default. `APP_API_KEY` is required when `NODE_ENV=production`. `MCP_API_KEY` is required for the HTTP MCP server — that process exits immediately if it is not set.
+</Warning>
+
+### PostgreSQL Connection String Format
+
+The `POSTGRES_URL` follows the standard PostgreSQL URI format:
+
+```
+postgresql://[user[:password]@][host][:port][/database][?parameters]
+```
+
+If you set `POSTGRES_PASSWORD`, it overrides any password embedded in the URL. This is useful for keeping passwords out of URL strings.
+
+For a full reference of all environment variables, see [Configuration](/configuration).
+
+## Running the Application
+
+### Web Application (REST API + Frontend)
+
+```bash
+npm run dev
+# or
+npm start
+```
+
+Open [http://localhost:3000](http://localhost:3000) (or your configured `APP_PORT`).
+
+If both MSSQL and PostgreSQL are configured, the header will show a **MSSQL / Postgres** toggle to switch between them.
+
+### MCP STDIO Server
+
+For integration with local AI clients (Claude Desktop, Cursor, Gemini):
+
+```bash
+npm run mcp
+```
+
+See [MCP STDIO Server](/mcp/stdio-server) for client configuration.
+
+### MCP HTTP Server
+
+For remote or web-based AI agent access with API key authentication:
+
+```bash
+npm run mcp-http
+```
+
+See [MCP HTTP Server](/mcp/http-server) for authentication and endpoint details.
+
+## Verifying the Connection
+
+Once the web application is running, you should see a green status indicator in the header confirming the connection is active. If both MSSQL and PostgreSQL are configured, a toggle in the header lets you switch between them. The database panel on the left will list all available databases for the selected engine.
+
+### MSSQL Troubleshooting
+
+1. Verify your `.env` MSSQL credentials are correct (`HOST`, `DB_USER`, `PASS`)
+2. Ensure the MSSQL server allows connections from your machine
+3. Check that the SQL Server Browser service is running
+4. Confirm the server uses mixed-mode authentication if using SQL logins
+
+### PostgreSQL Troubleshooting
+
+1. Verify `POSTGRES_URL` is a valid PostgreSQL connection string
+2. Ensure `POSTGRES_PASSWORD` is set if your PG server requires a password
+3. Check that the PostgreSQL server allows connections from your machine (`pg_hba.conf`)
+4. Confirm the database in the URL exists and the user has access
+5. SSL is enabled by default (`rejectUnauthorized: false`) — adjust if your server requires specific SSL configuration

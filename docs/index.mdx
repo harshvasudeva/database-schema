@@ -1,0 +1,76 @@
+---
+title: DB Explorer
+description: Browse and inspect Microsoft SQL Server and PostgreSQL schemas through a web UI, REST API, and AI-integrated MCP tools.
+---
+
+# DB Explorer
+
+DB Explorer is a full-stack **schema explorer** for Microsoft SQL Server and PostgreSQL. It does not expose table row data. It provides three interfaces:
+
+| Interface | Use Case |
+|-----------|----------|
+| **Web UI** | Visual 3-panel browser, ER diagrams, procedure viewer |
+| **REST API** | Programmatic access for scripts, dashboards, integrations |
+| **MCP Server** | AI agent integration via Claude, Cursor, Gemini, and other MCP-compatible tools |
+
+## Key Features
+
+- **Multi-Database Support** — Connect to both MSSQL and PostgreSQL simultaneously
+- **Database Browser** — List databases, tables, views, and columns with search and filtering
+- **Schema Inspector** — Full column metadata with primary key detection and nullability info
+- **Stored Procedures** — Browse, search, and view procedure SQL source with syntax highlighting
+- **ER Diagrams** — Interactive ReactFlow-based entity-relationship diagrams with foreign key edges
+- **DBML Export** — Export full database schema as Database Markup Language
+- **MCP Integration** — 5 AI-accessible schema tools via STDIO or HTTP transport
+- **Dual MCP Transport** — STDIO for local AI clients, HTTP with API key auth for remote access
+- **dbType Parameter** — All API endpoints and MCP tools accept `dbType=mssql` or `dbType=postgres`
+
+## Quick Start
+
+```bash
+# Install dependencies
+npm install
+
+# Configure environment
+cp .env.example .env
+# Edit .env with your MSSQL and/or PostgreSQL credentials
+
+# Start the web server
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000) to start browsing.
+
+<Note>
+For detailed setup instructions, see [Getting Started](/getting-started).
+</Note>
+
+## Architecture Overview
+
+The system has three independent components that all connect to MSSQL and/or PostgreSQL servers:
+
+```
+┌─────────────────────┐     ┌─────────────────────┐     ┌─────────────────────┐
+│   Web Application   │     │   MCP STDIO Server  │     │   MCP HTTP Server   │
+│   (server.js)       │     │   (mcp.js)           │     │   (mcp-http.js)      │
+│   Port: APP_PORT    │     │   Transport: stdio   │     │   Port: MCP_PORT     │
+│                     │     │                     │     │   Auth: API Key      │
+└────────┬────────────┘     └────────┬────────────┘     └────────┬────────────┘
+         │                           │                           │
+         │    ┌──────────────────────┴──────────────────────┐   │
+         └───►│     MSSQL Server  &  PostgreSQL Server       │◄──┘
+              │     (HOST:PORT)    (POSTGRES_URL)            │
+              └──────────────────────────────────────────────┘
+```
+
+<CardGroup cols={3}>
+  <Card title="REST API" href="/api-reference/introduction">
+    Schema endpoints for db-types, databases, tables, columns, schema, procedures, procedure definitions, and DBML export
+  </Card>
+  <Card title="MCP Tools" href="/mcp/overview">
+    5 tools for AI agents — list databases, tables, procedures, schema, and more
+  </Card>
+  <Card title="Frontend" href="/frontend/overview">
+    3-panel browser, procedure viewer, interactive ER diagrams
+  </Card>
+</CardGroup>

@@ -1,0 +1,58 @@
+---
+title: Get Database Types
+description: Discover which database engines (MSSQL, PostgreSQL) are available based on environment configuration.
+---
+
+# Get Database Types
+
+Returns which database types are configured and available, based on environment variables.
+
+```http
+GET /api/db-types
+```
+
+## Request
+
+No parameters required.
+
+## Response
+
+```json
+{
+  "types": ["mssql", "postgres"],
+  "default": "mssql"
+}
+```
+
+### Fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `types` | string[] | Available database types based on configured env vars |
+| `default` | string | The default database type (first available) |
+
+## How Types Are Detected
+
+| Type | Required Env Vars |
+|------|-------------------|
+| `mssql` | `HOST` + `DB_USER` |
+| `postgres` | `POSTGRES_URL` |
+
+If only one type is configured, the frontend hides the type toggle and uses that type automatically.
+
+## Example
+
+<Tabs>
+  <Tab title="cURL">
+    ```bash
+    curl http://localhost:3000/api/db-types
+    ```
+  </Tab>
+  <Tab title="JavaScript">
+    ```javascript
+    const res = await fetch('/api/db-types');
+    const { types, default: defaultType } = await res.json();
+    console.log(`Available: ${types.join(', ')}, Default: ${defaultType}`);
+    ```
+  </Tab>
+</Tabs>

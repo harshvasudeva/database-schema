@@ -1,0 +1,87 @@
+---
+title: Get Procedure Definition
+description: Retrieve the raw SQL source code of a stored procedure (MSSQL) or function (PostgreSQL).
+---
+
+# Get Procedure Definition
+
+Returns the raw SQL definition (source code) of a specific stored procedure (MSSQL) or function (PostgreSQL).
+
+```http
+GET /api/procedure_definition
+```
+
+## Query Parameters
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `db` | string | Yes | — | Database name |
+| `schema` | string | Yes | — | Procedure schema (e.g., `dbo` for MSSQL, `public` for PostgreSQL) |
+| `name` | string | Yes | — | Procedure or function name |
+| `dbType` | string | No | auto | `mssql` or `postgres` |
+
+## Response
+
+```json
+{
+  "definition": "CREATE PROCEDURE dbo.sp_GetUsers\n  @UserId INT = NULL\nAS\nBEGIN\n  SET NOCOUNT ON;\n  SELECT * FROM Users WHERE UserId = @UserId;\nEND"
+}
+```
+
+The `definition` field contains the complete SQL source, including `CREATE PROCEDURE` statements and all logic.
+
+## Example
+
+<Tabs>
+  <Tab title="cURL">
+    ```bash
+    curl "http://localhost:3000/api/procedure_definition?db=mydb&schema=dbo&name=sp_GetUsers"
+    ```
+  </Tab>
+  <Tab title="JavaScript">
+    ```javascript
+    const res = await fetch(
+      '/api/procedure_definition?db=mydb&schema=dbo&name=sp_GetUsers'
+    );
+    const { definition } = await res.json();
+    console.log(definition);
+    ```
+  </Tab>
+</Tabs>
+
+## Error Responses
+
+| Status | Condition | Example |
+|--------|-----------|---------|
+| `400` | Missing `db`, `schema`, or `name` | `{"error": "Missing db, schema, or name parameter"}` |
+| `404` | Procedure not found | `{"error": "Procedure not found"}` |
+| `500` | Database connection or query failure | `{"error": "ConnectionError: ..."}` |
+
+## SQL Queries
+
+<Tabs>
+  <Tab title="MSSQL">
+    Uses `sys.sql_modules` to avoid definition truncation:
+
+    ```sql
+    SELECT definition
+    FROM sys.sql_modules m
+    INNER JOIN sys.objects o ON m.object_id = o.object_id
+    WHERE o.name = @procName AND SCHEMA_NAME(o.schema_id) = @schemaName
+    ```
+
+    <Note>
+    `INFORMATION_SCHEMA.ROUTINES` may truncate definitions for very long procedures. The `sys.sql_modules` approach returns the complete definition without truncation.
+    </Note>
+  </Tab>
+  <Tab title="PostgreSQL">
+    Uses `pg_get_functiondef()` for complete definitions:
+
+    ```sql
+    SELECT pg_get_functiondef(p.oid) AS definition
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = $1 AND p.proname = $2
+    ```
+  </Tab>
+</Tabs>

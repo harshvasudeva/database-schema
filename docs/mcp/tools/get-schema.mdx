@@ -1,0 +1,89 @@
+---
+title: get_schema
+description: Retrieve the full schema of a database — all tables with all columns. Supports both MSSQL and PostgreSQL.
+---
+
+# get\_schema
+
+Returns a complete database schema dump with all tables and their columns in a single call.
+
+<Tool>
+```json
+{
+  "name": "get_schema",
+  "description": "Retrieves the entirety of a database's tables and columns. Supports both MSSQL and PostgreSQL.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "db": { "type": "string", "description": "Name of the database" },
+      "dbType": { "type": "string", "description": "Database type: 'mssql' or 'postgres'" },
+      "includeViews": { "type": "boolean", "description": "Set to true to include views in the result" }
+    },
+    "required": ["db"]
+  }
+}
+```
+</Tool>
+
+## Parameters
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `db` | string | Yes | — | Database name |
+| `dbType` | string | No | auto | `mssql` or `postgres` |
+| `includeViews` | boolean | No | `false` | Include views alongside tables |
+
+## Return Value
+
+```json
+{
+  "db": "mydb",
+  "tables": [
+    {
+      "schema": "public",
+      "table": "Users",
+      "type": "BASE TABLE",
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "maxLen": null,
+          "precision": null,
+          "scale": null,
+          "nullable": "NO",
+          "default": "nextval('users_id_seq')",
+          "primaryKey": "YES",
+          "ordinal": 1
+        }
+      ]
+    }
+  ]
+}
+```
+
+### Column Object
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Column name |
+| `type` | string | SQL data type |
+| `maxLen` | number\|null | Character maximum length |
+| `precision` | number\|null | Numeric precision |
+| `scale` | number\|null | Numeric scale |
+| `nullable` | string | `"YES"` or `"NO"` |
+| `default` | string\|null | Default value expression |
+| `primaryKey` | string | `"YES"` or `"NO"` |
+| `ordinal` | number | Column position (1-indexed) |
+
+## Example Tool Call
+
+```json
+{
+  "name": "get_schema",
+  "arguments": { "db": "mydb", "dbType": "postgres", "includeViews": true }
+}
+```
+
+<Warning>
+For databases with many tables, the response payload can be very large. Consider using [`list_tables`](/mcp/tools/list-tables) first to scope your analysis.
+</Warning>

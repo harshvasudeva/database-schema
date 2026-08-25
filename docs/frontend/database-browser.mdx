@@ -1,0 +1,101 @@
+---
+title: Database Browser
+description: The main 3-panel interface for browsing databases, tables, and column schemas with multi-database support.
+---
+
+# Database Browser
+
+The main page (`public/index.html` + `public/app.js`) provides a 3-panel browser for navigating databases, tables, and column schemas. Supports both MSSQL and PostgreSQL. Table row data is not shown.
+
+## Layout
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│ Header: Logo [MSSQL|PG] | [Procedures] [Diagram] [Get Schema] | ●  │
+├──────────────────────────────────────────────────────────────────────┤
+│ Breadcrumb: Server > Database > Table                               │
+├──────────────┬──────────────┬───────────────────────────────────────┤
+│              │              │                                       │
+│  Databases   │   Tables     │   Columns                             │
+│              │              │                                       │
+│  🔍 Search   │  🔍 Search   │                                       │
+│              │              │                                       │
+│  ▸ mydb      │  ▸ public.Us │  Column  | Type    | PK | Nullable  │
+│  ▸ otherdb   │  ▸ public.Or│  id      | int     | ✓  | NO        │
+│              │    ☐ Include │  name    | varchar |    | YES       │
+│              │    Views     │                                       │
+│              │              │                                       │
+└──────────────┴──────────────┴───────────────────────────────────────┘
+```
+
+## Database Type Toggle
+
+When both MSSQL and PostgreSQL are configured:
+
+- A **MSSQL / Postgres** toggle appears in the header between the logo and action buttons
+- The `dbTypeBadge` next to the logo shows `MSSQL` (blue) or `PG` (postgres-blue)
+- Switching engines resets all selections and reloads the database list
+- If only one engine is available, the toggle is hidden automatically
+
+## Panel 1: Databases
+
+- Lists databases from `GET /api/databases?dbType=...`
+- Search box filters by name (case-insensitive)
+- Click a database to select it and load its tables
+
+## Panel 2: Tables
+
+- Lists tables for the selected database from `GET /api/tables?db=...&dbType=...`
+- Search box filters by table name
+- **Include Views** toggle controls whether views are shown
+- A badge shows the count of views when visible
+- Click a table to view its columns
+
+## Panel 3: Columns
+
+Displays column metadata from `GET /api/columns?db=...&table=...&dbType=...`:
+
+| Column | Type | PK | Nullable |
+|--------|------|----|----------|
+| id | int | ✓ | NO |
+| name | varchar(255) | | YES |
+
+Primary key columns are highlighted with a gold badge.
+
+## Navigation Buttons
+
+| Button | Action |
+|--------|--------|
+| **Procedures** | Navigates to `/procedures.html?db=<db>&dbType=<dbType>` |
+| **Diagram** | Navigates to `/schema-diagram.html?db=<db>&dbType=<dbType>` |
+| **Get Schema** | Links to `/schema.html` |
+
+## Application State
+
+The frontend maintains state in a global `state` object:
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `selectedDb` | string\|null | Currently selected database |
+| `selectedTable` | string\|null | Currently selected table name |
+| `selectedSchema` | string\|null | Currently selected schema |
+| `selectedFullName` | string\|null | `"schema.table"` display name |
+| `allDbs` | string[] | All database names |
+| `allTables` | array | All table objects |
+| `dbType` | `"mssql"` \| `"postgres"` | Current database engine |
+| `includeViews` | boolean | Include views toggle state |
+
+## API Helper
+
+All API calls go through `DbExplorerApi.apiFetch()` (from `public/api-client.js`) and the `apiUrl()` helper that appends `dbType=<current>` to every request:
+
+```javascript
+function apiUrl(path) {
+  const sep = path.includes('?') ? '&' : '?';
+  return `${path}${sep}dbType=${encodeURIComponent(state.dbType)}`;
+}
+```
+
+## Toast Notifications
+
+Errors and success messages appear as slide-in toast notifications that auto-dismiss after 4.5 seconds.

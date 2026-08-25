@@ -1,0 +1,8 @@
+node_modules/
+.env
+*.log
+.DS_Store
+get_sp_def.py
+check_sp.py
+.gemini/
+*.sql
