@@ -1,5 +1,8 @@
-/* global state */
+/* global DbExplorerApi */
 const state = {
+  screen: 'unlock',
+  connections: [],
+  selectedConn: null,
   selectedDb: null,
   selectedTable: null,
   selectedSchema: null,
@@ -8,313 +11,20 @@ const state = {
   allTables: [],
   includeViews: false,
   viewCount: 0,
-  dbType: 'mssql',
+  editingId: null,
 };
 
-/* ── DOM refs ── */
-const dbList      = document.getElementById('dbList');
-const tableList   = document.getElementById('tableList');
-const schemaContainer = document.getElementById('schemaContainer');
-const dbSearch    = document.getElementById('dbSearch');
-const tableSearch = document.getElementById('tableSearch');
-const dbCount     = document.getElementById('dbCount');
-const tableCount  = document.getElementById('tableCount');
-const colCount    = document.getElementById('colCount');
-const statusDot   = document.getElementById('statusDot');
-const statusText  = document.getElementById('statusText');
-const includeViewsCheckbox = document.getElementById('includeViews');
-const viewHint    = document.getElementById('viewHint');
-const dbTypeBadge = document.getElementById('dbTypeBadge');
-const dbTypeToggle = document.getElementById('dbTypeToggle');
+const $ = (id) => document.getElementById(id);
 
-/* ── DB type labels ── */
-function dbTypeLabel(type) {
-  if (type === 'mssql') return 'MSSQL';
-  if (type === 'postgres') return 'Postgres';
-  if (type.startsWith('postgres:')) return `PG: ${type.slice('postgres:'.length)}`;
-  return type;
-}
-function dbTypeBadgeText(type) {
-  if (type === 'mssql') return 'MSSQL';
-  if (type.startsWith('postgres:')) return `PG:${type.slice('postgres:'.length)}`;
-  return 'PG';
-}
-
-/* ── Breadcrumb ── */
-const bcDb       = document.getElementById('bcDb');
-const bcDbSep    = document.getElementById('bcDbSep');
-const bcTable    = document.getElementById('bcTable');
-const bcTableSep = document.getElementById('bcTableSep');
-
-function setBreadcrumb(db, table) {
-  if (db) {
-    bcDbSep.style.display = '';
-    bcDb.style.display = '';
-    bcDb.textContent = db;
-    bcDb.classList.toggle('active', !table);
-  } else {
-    bcDbSep.style.display = 'none';
-    bcDb.style.display = 'none';
-  }
-  if (table) {
-    bcTableSep.style.display = '';
-    bcTable.style.display = '';
-    bcTable.textContent = table;
-    bcTable.classList.add('active');
-  } else {
-    bcTableSep.style.display = 'none';
-    bcTable.style.display = 'none';
-  }
-}
-
-/* ── Toast ── */
 function toast(msg, type = 'error') {
-  const tc = document.getElementById('toastContainer');
+  const tc = $('toastContainer');
   const el = document.createElement('div');
   el.className = `toast ${type}`;
-  el.innerHTML = `<span class="toast-icon">${type === 'error' ? '⚠' : '✓'}</span><span class="toast-msg">${msg}</span>`;
+  el.innerHTML = `<span class="toast-icon">${type === 'error' ? '⚠' : '✓'}</span><span class="toast-msg">${escHtml(msg)}</span>`;
   tc.appendChild(el);
   setTimeout(() => el.remove(), 4500);
 }
 
-/* ── Connection status ── */
-function setStatus(online, label) {
-  statusDot.className = `status-dot ${online ? 'online' : 'offline'}`;
-  statusText.textContent = label;
-}
-
-/* ── SVG icons ── */
-const dbIcon = `<svg class="item-icon" viewBox="0 0 16 16" fill="none"><ellipse cx="8" cy="4" rx="5" ry="2" stroke="currentColor" stroke-width="1.2"/><path d="M3 4v3c0 1.105 2.239 2 5 2s5-.895 5-2V4" stroke="currentColor" stroke-width="1.2"/><path d="M3 7v3c0 1.105 2.239 2 5 2s5-.895 5-2V7" stroke="currentColor" stroke-width="1.2"/></svg>`;
-const tableIcon = `<svg class="item-icon" viewBox="0 0 16 16" fill="none"><rect x="2" y="2" width="12" height="12" rx="1.5" stroke="currentColor" stroke-width="1.2"/><path d="M2 6h12M6 6v8" stroke="currentColor" stroke-width="1.2"/></svg>`;
-
-/* ── DB Type toggle ── */
-function renderDbTypeToggle(types) {
-  dbTypeToggle.innerHTML = types.map(type =>
-    `<button class="db-type-btn${type === state.dbType ? ' active' : ''}" data-type="${type}">${dbTypeLabel(type)}</button>`
-  ).join('');
-  dbTypeToggle.querySelectorAll('.db-type-btn').forEach(btn => {
-    btn.addEventListener('click', () => setDbType(btn.dataset.type));
-  });
-}
-
-function setDbType(type) {
-  state.dbType = type;
-  dbTypeBadge.textContent = dbTypeBadgeText(type);
-  dbTypeBadge.classList.toggle('pg', type !== 'mssql');
-  dbTypeToggle.querySelectorAll('.db-type-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.type === type);
-  });
-
-  state.selectedDb = null;
-  state.selectedTable = null;
-  state.allDbs = [];
-  state.allTables = [];
-  setBreadcrumb(null, null);
-  tableList.innerHTML = `<li class="list-empty"><p>Select a database to view its tables</p></li>`;
-  tableCount.textContent = '–';
-  schemaContainer.innerHTML = `<div class="list-empty"><svg viewBox="0 0 48 48" fill="none"><path d="M8 12h10v24H8zM20 12h20v8H20zM20 24h20v4H20zM20 32h20v4H20z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><p>Select a table to inspect its schema</p></div>`;
-  colCount.textContent = '–';
-  loadDatabases();
-}
-
-/* ── API helper ── */
-function apiUrl(path) {
-  const sep = path.includes('?') ? '&' : '?';
-  return `${path}${sep}dbType=${encodeURIComponent(state.dbType)}`;
-}
-
-/* ── Load Databases ── */
-async function loadDatabases() {
-  dbList.innerHTML = `<li class="list-loader"><span class="spinner"></span> Loading databases…</li>`;
-  try {
-    const res = await DbExplorerApi.apiFetch(apiUrl('/api/databases'));
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Unknown error');
-
-    state.allDbs = data.databases;
-    setStatus(true, `Connected (${state.dbType}) · ${state.allDbs.length} db${state.allDbs.length !== 1 ? 's' : ''}`);
-    renderDatabases(state.allDbs);
-  } catch (err) {
-    setStatus(false, `${state.dbType} connection failed`);
-    dbList.innerHTML = `<li class="list-empty"><svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="20" stroke="currentColor" stroke-width="2"/><path d="M16 16l16 16M32 16L16 32" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><p>${err.message}</p></li>`;
-    toast(`Failed to connect: ${err.message}`);
-  }
-}
-
-function renderDatabases(list) {
-  dbCount.textContent = list.length;
-  if (!list.length) {
-    dbList.innerHTML = `<li class="list-empty"><p>No databases found</p></li>`;
-    return;
-  }
-  dbList.innerHTML = list.map(name => `
-    <li class="db-item${state.selectedDb === name ? ' selected' : ''}" data-name="${escHtml(name)}" role="option" aria-selected="${state.selectedDb === name}" tabindex="0">
-      ${dbIcon}
-      <span class="item-label" title="${escHtml(name)}">${escHtml(name)}</span>
-    </li>`).join('');
-
-  dbList.querySelectorAll('.db-item').forEach(el => {
-    el.addEventListener('click', () => selectDatabase(el.dataset.name));
-    el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') selectDatabase(el.dataset.name); });
-  });
-}
-
-/* ── Select Database ── */
-async function selectDatabase(name) {
-  if (state.selectedDb === name) return;
-  state.selectedDb = name;
-  state.selectedTable = null;
-
-  renderDatabases(filterList(state.allDbs, dbSearch.value));
-  setBreadcrumb(name, null);
-  colCount.textContent = '–';
-  schemaContainer.innerHTML = `<div class="list-empty"><svg viewBox="0 0 48 48" fill="none"><rect x="8" y="10" width="32" height="28" rx="4" stroke="currentColor" stroke-width="2"/><path d="M8 18h32M18 18v20" stroke="currentColor" stroke-width="2"/></svg><p>Select a table to inspect its schema</p></div>`;
-  await loadTables(name);
-}
-
-/* ── Load Tables ── */
-async function loadTables(db) {
-  tableList.innerHTML = `<li class="list-loader"><span class="spinner"></span> Loading tables…</li>`;
-  tableCount.textContent = '–';
-  try {
-    const res = await DbExplorerApi.apiFetch(apiUrl(`/api/tables?db=${encodeURIComponent(db)}&includeViews=${state.includeViews}`));
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Unknown error');
-
-    state.allTables = data.tables;
-    state.viewCount = data.tables.filter(t => t.type === 'VIEW').length;
-    renderTables(state.allTables);
-    updateViewHint();
-  } catch (err) {
-    tableList.innerHTML = `<li class="list-empty"><p>${err.message}</p></li>`;
-    toast(`Failed to load tables: ${err.message}`);
-  }
-}
-
-function updateViewHint() {
-  if (state.viewCount > 0) {
-    viewHint.textContent = `+${state.viewCount} view${state.viewCount !== 1 ? 's' : ''}`;
-    viewHint.style.display = '';
-  } else {
-    viewHint.style.display = 'none';
-  }
-}
-
-function renderTables(list) {
-  tableCount.textContent = list.length;
-  if (!list.length) {
-    tableList.innerHTML = `<li class="list-empty"><p>No tables found in this database</p></li>`;
-    return;
-  }
-  tableList.innerHTML = list.map(t => `
-    <li class="table-item${state.selectedTable === t.fullName ? ' selected' : ''}" data-table="${escHtml(t.table)}" data-schema="${escHtml(t.schema)}" data-full="${escHtml(t.fullName)}" role="option" aria-selected="${state.selectedTable === t.fullName}" tabindex="0">
-      ${tableIcon}
-      <span class="item-label" title="${escHtml(t.fullName)}">${escHtml(t.table)}</span>
-      <span class="item-schema">${escHtml(t.schema)}</span>
-      ${t.type === 'VIEW' ? '<span class="item-type-badge view">VIEW</span>' : ''}
-    </li>`).join('');
-
-  tableList.querySelectorAll('.table-item').forEach(el => {
-    el.addEventListener('click', () => selectTable(el.dataset.table, el.dataset.schema, el.dataset.full));
-    el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') selectTable(el.dataset.table, el.dataset.schema, el.dataset.full); });
-  });
-}
-
-/* ── Select Table ── */
-async function selectTable(table, schema, fullName) {
-  if (state.selectedTable === fullName) return;
-  state.selectedTable = table;
-  state.selectedSchema = schema;
-  state.selectedFullName = fullName;
-  renderTables(filterList(state.allTables, tableSearch.value, t => t.fullName + ' ' + t.table));
-  setBreadcrumb(state.selectedDb, fullName);
-  await loadColumns(state.selectedDb, table, schema);
-}
-
-/* ── Load Columns ── */
-async function loadColumns(db, table, schema) {
-  schemaContainer.innerHTML = `<div class="list-loader"><span class="spinner"></span> Loading schema…</div>`;
-  colCount.textContent = '–';
-  try {
-    const res = await DbExplorerApi.apiFetch(apiUrl(`/api/columns?db=${encodeURIComponent(db)}&table=${encodeURIComponent(table)}&schema=${encodeURIComponent(schema)}`));
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Unknown error');
-
-    renderColumns(data.columns);
-  } catch (err) {
-    schemaContainer.innerHTML = `<div class="list-empty"><p>${err.message}</p></div>`;
-    toast(`Failed to load schema: ${err.message}`);
-  }
-}
-
-function renderColumns(cols) {
-  colCount.textContent = cols.length;
-  if (!cols.length) {
-    schemaContainer.innerHTML = `<div class="list-empty"><p>No columns found</p></div>`;
-    return;
-  }
-
-  const rows = cols.map(c => {
-    const lenStr = c.CHARACTER_MAXIMUM_LENGTH
-      ? (c.CHARACTER_MAXIMUM_LENGTH === -1 ? 'MAX' : c.CHARACTER_MAXIMUM_LENGTH)
-      : '';
-    const isPk = c.IS_PRIMARY_KEY === 'YES';
-    const defVal = c.COLUMN_DEFAULT ? escHtml(c.COLUMN_DEFAULT) : '<span style="opacity:.35">—</span>';
-    return `
-      <tr>
-        <td class="col-name">
-          ${isPk ? '<span class="pk-badge">PK</span>' : ''}
-          ${escHtml(c.COLUMN_NAME)}
-        </td>
-        <td class="col-type">${escHtml(c.DATA_TYPE)}</td>
-        <td class="col-len">${lenStr || '—'}</td>
-        <td class="${c.IS_NULLABLE === 'NO' ? 'nullable-no' : 'nullable-yes'}">${c.IS_NULLABLE === 'NO' ? 'NOT NULL' : 'NULL'}</td>
-        <td class="col-default">${defVal}</td>
-      </tr>`;
-  }).join('');
-
-  schemaContainer.innerHTML = `
-    <table class="schema-table" aria-label="Column schema">
-      <thead>
-        <tr>
-          <th>Column</th>
-          <th>Data Type</th>
-          <th>Length</th>
-          <th>Nullable</th>
-          <th>Default</th>
-        </tr>
-      </thead>
-      <tbody>${rows}</tbody>
-    </table>`;
-}
-
-/* ── Search / Filter ── */
-function filterList(list, query, keyFn) {
-  if (!query.trim()) return list;
-  const q = query.toLowerCase();
-  return list.filter(item => (keyFn ? keyFn(item) : item).toLowerCase().includes(q));
-}
-
-dbSearch.addEventListener('input', () => {
-  renderDatabases(filterList(state.allDbs, dbSearch.value));
-});
-
-tableSearch.addEventListener('input', () => {
-  renderTables(filterList(state.allTables, tableSearch.value, t => t.fullName + ' ' + t.table));
-});
-
-includeViewsCheckbox.addEventListener('change', () => {
-  state.includeViews = includeViewsCheckbox.checked;
-  if (state.selectedDb) {
-    state.selectedTable = null;
-    schemaContainer.innerHTML = `<div class="list-empty"><svg viewBox="0 0 48 48" fill="none"><rect x="8" y="10" width="32" height="28" rx="4" stroke="currentColor" stroke-width="2"/><path d="M8 18h32M18 18v20" stroke="currentColor" stroke-width="2"/></svg><p>Select a table to inspect its schema</p></div>`;
-    colCount.textContent = '–';
-    setBreadcrumb(state.selectedDb, null);
-    loadTables(state.selectedDb);
-  }
-});
-
-/* ── Helpers ── */
 function escHtml(str) {
   return String(str)
     .replace(/&/g, '&amp;')
@@ -323,55 +33,483 @@ function escHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-/* ── Init: detect available db types ── */
-async function init() {
-  try {
-    const res = await DbExplorerApi.apiFetch('/api/db-types');
-    const data = await res.json();
-    if (data.types && data.types.length > 1) {
-      state.dbType = data.default || data.types[0];
-      renderDbTypeToggle(data.types);
-      dbTypeToggle.style.display = '';
-      dbTypeBadge.textContent = dbTypeBadgeText(state.dbType);
-      dbTypeBadge.classList.toggle('pg', state.dbType !== 'mssql');
-    } else if (data.types && data.types.length === 1) {
-      state.dbType = data.types[0];
-      dbTypeBadge.textContent = dbTypeBadgeText(state.dbType);
-      dbTypeBadge.classList.toggle('pg', state.dbType !== 'mssql');
-    }
-  } catch {
-    state.dbType = 'mssql';
-  }
-  loadDatabases();
+function setStatus(online, label) {
+  $('statusDot').className = `status-dot ${online ? 'online' : 'offline'}`;
+  $('statusText').textContent = label;
 }
 
-init();
+function showScreen(name) {
+  state.screen = name;
+  $('screenUnlock').classList.toggle('active', name === 'unlock');
+  $('screenHome').classList.toggle('active', name === 'home');
+  $('screenBrowse').classList.toggle('active', name === 'browse');
+  $('headerActions').style.display = name === 'unlock' ? 'none' : '';
+}
 
-/* ── Procedures button ──*/
-const btnProcedures = document.getElementById('btnProcedures');
-btnProcedures.addEventListener('click', (e) => {
-  e.preventDefault();
-  if (!state.selectedDb) {
-    toast('Please select a database first', 'error');
+function setBreadcrumb() {
+  const conn = state.selectedConn;
+  $('bcConnSep').style.display = conn ? '' : 'none';
+  $('bcConn').style.display = conn ? '' : 'none';
+  $('bcConn').textContent = conn ? conn.name : '';
+  $('bcDbSep').style.display = state.selectedDb ? '' : 'none';
+  $('bcDb').style.display = state.selectedDb ? '' : 'none';
+  $('bcDb').textContent = state.selectedDb || '';
+  $('bcTableSep').style.display = state.selectedFullName ? '' : 'none';
+  $('bcTable').style.display = state.selectedFullName ? '' : 'none';
+  $('bcTable').textContent = state.selectedFullName || '';
+}
+
+function qs(extra = {}) {
+  const p = new URLSearchParams();
+  if (state.selectedConn) p.set('connectionId', state.selectedConn.id);
+  Object.entries(extra).forEach(([k, v]) => {
+    if (v != null && v !== '') p.set(k, v);
+  });
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
+
+function engineLabel(type) {
+  return type === 'mssql' ? 'MSSQL' : 'Postgres';
+}
+
+/* ── Auth ── */
+async function checkAuth() {
+  const data = await DbExplorerApi.apiJson('/api/auth/status', { skipAuth: true });
+  $('resetPanel').style.display = 'none';
+  $('resetConfirm').value = '';
+  $('resetError').textContent = '';
+  $('masterPassword').required = true;
+  if (!data.setup) {
+    $('unlockTitle').textContent = 'Create master password';
+    $('unlockHelp').textContent = 'This password encrypts connection secrets on disk (Argon2id + AES-256-GCM). It is not stored. You will need it after every restart.';
+    $('unlockSubmit').textContent = 'Create vault';
+    $('btnForgot').style.display = 'none';
+    showScreen('unlock');
+    setStatus(false, 'Setup');
     return;
   }
-  window.location.href = `/procedures.html?db=${encodeURIComponent(state.selectedDb)}&dbType=${encodeURIComponent(state.dbType)}`;
-});
-
-/* ── Diagram button ──*/
-const btnDiagram = document.getElementById('btnDiagram');
-btnDiagram.addEventListener('click', (e) => {
-  e.preventDefault();
-  if (!state.selectedDb) {
-    toast('Please select a database first', 'error');
+  if (!data.unlocked) {
+    $('unlockTitle').textContent = 'Unlock';
+    $('unlockHelp').textContent = 'Enter your master password to decrypt saved database connections.';
+    $('unlockSubmit').textContent = 'Unlock';
+    $('btnForgot').style.display = '';
+    showScreen('unlock');
+    setStatus(false, 'Locked');
     return;
   }
-  window.location.href = `/schema-diagram.html?db=${encodeURIComponent(state.selectedDb)}&dbType=${encodeURIComponent(state.dbType)}`;
+  setStatus(true, 'Unlocked');
+  await loadHome();
+}
+
+$('unlockForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('unlockError').textContent = '';
+  const password = $('masterPassword').value;
+  const setup = $('unlockSubmit').textContent.includes('Create');
+  try {
+    await DbExplorerApi.apiJson(setup ? '/api/auth/setup' : '/api/auth/unlock', {
+      method: 'POST',
+      body: { password },
+      skipAuth: true,
+    });
+    $('masterPassword').value = '';
+    setStatus(true, 'Unlocked');
+    await loadHome();
+  } catch (err) {
+    $('unlockError').textContent = err.message;
+  }
 });
 
-const btnGetSchema = document.getElementById('btnGetSchema');
-btnGetSchema.addEventListener('click', (e) => {
+$('btnLock').addEventListener('click', async () => {
+  await DbExplorerApi.apiFetch('/api/auth/lock', { method: 'POST' });
+  state.connections = [];
+  state.selectedConn = null;
+  await checkAuth();
+});
+
+window.addEventListener('dbx-locked', () => {
+  if (state.screen !== 'unlock') checkAuth();
+});
+
+function openResetPanel() {
+  $('btnForgot').style.display = 'none';
+  $('resetPanel').style.display = '';
+  $('resetConfirm').focus();
+}
+
+$('btnForgot').addEventListener('click', openResetPanel);
+$('btnResetHome').addEventListener('click', () => {
+  $('unlockTitle').textContent = 'Reset vault';
+  $('unlockHelp').textContent = 'If you remember the password, you can still unlock instead of wiping.';
+  $('unlockSubmit').textContent = 'Unlock';
+  $('masterPassword').required = false;
+  showScreen('unlock');
+  $('headerActions').style.display = 'none';
+  openResetPanel();
+});
+
+$('btnResetVault').addEventListener('click', async () => {
+  $('resetError').textContent = '';
+  const confirm = $('resetConfirm').value.trim();
+  if (confirm !== 'WIPE') {
+    $('resetError').textContent = 'Type WIPE in the box to confirm.';
+    return;
+  }
+  if (!window.confirm('This deletes the master password and ALL saved database connections. Continue?')) {
+    return;
+  }
+  try {
+    await DbExplorerApi.apiJson('/api/auth/reset', {
+      method: 'POST',
+      body: { confirm: 'WIPE' },
+      skipAuth: true,
+    });
+    state.connections = [];
+    state.selectedConn = null;
+    toast('Vault wiped. Create a new master password.', 'success');
+    await checkAuth();
+  } catch (err) {
+    $('resetError').textContent = err.message;
+  }
+});
+
+/* ── Home ── */
+async function loadHome() {
+  showScreen('home');
+  state.selectedConn = null;
+  state.selectedDb = null;
+  state.selectedTable = null;
+  setBreadcrumb();
+  $('dbTypeBadge').textContent = 'Vault';
+  const data = await DbExplorerApi.apiJson('/api/connections');
+  state.connections = data.connections || [];
+  renderConnections();
+  try {
+    const stats = await DbExplorerApi.apiJson('/api/cache');
+    $('cacheStats').textContent = stats.entries ? `${stats.entries} cached` : '';
+  } catch { $('cacheStats').textContent = ''; }
+}
+
+function renderConnections() {
+  const grid = $('connGrid');
+  const empty = $('connEmpty');
+  if (!state.connections.length) {
+    grid.innerHTML = '';
+    empty.style.display = '';
+    return;
+  }
+  empty.style.display = 'none';
+  grid.innerHTML = state.connections.map((c) => `
+    <article class="conn-card" data-id="${escHtml(c.id)}">
+      <div class="conn-card-top">
+        <h3>${escHtml(c.name)}</h3>
+        <span class="logo-badge${c.type === 'postgres' ? ' pg' : ''}">${engineLabel(c.type)}</span>
+      </div>
+      <div class="conn-meta">${escHtml(c.user)}@${escHtml(c.host)}:${escHtml(c.port)}/${escHtml(c.database || '')}</div>
+      <div class="conn-card-actions">
+        <button type="button" data-edit="${escHtml(c.id)}">Edit</button>
+        <button type="button" data-del="${escHtml(c.id)}">Delete</button>
+      </div>
+    </article>`).join('');
+
+  grid.querySelectorAll('.conn-card').forEach((card) => {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      openConnection(card.dataset.id);
+    });
+  });
+  grid.querySelectorAll('[data-edit]').forEach((btn) => {
+    btn.addEventListener('click', (e) => { e.stopPropagation(); openConnModal(btn.dataset.edit); });
+  });
+  grid.querySelectorAll('[data-del]').forEach((btn) => {
+    btn.addEventListener('click', (e) => { e.stopPropagation(); deleteConn(btn.dataset.del); });
+  });
+}
+
+async function openConnection(id, refresh = false) {
+  const conn = state.connections.find((c) => c.id === id);
+  if (!conn) return;
+  state.selectedConn = conn;
+  state.selectedDb = null;
+  state.selectedTable = null;
+  state.allDbs = [];
+  state.allTables = [];
+  $('dbTypeBadge').textContent = engineLabel(conn.type);
+  $('dbTypeBadge').classList.toggle('pg', conn.type === 'postgres');
+  showScreen('browse');
+  setBreadcrumb();
+  $('dbList').innerHTML = `<li class="list-loader"><span class="spinner"></span> Loading databases…</li>`;
+  $('tableList').innerHTML = `<li class="list-empty"><p>Select a database to view its tables</p></li>`;
+  $('schemaContainer').innerHTML = `<div class="list-empty"><p>Select a table to inspect its schema</p></div>`;
+  $('dbCount').textContent = '–';
+  $('tableCount').textContent = '–';
+  $('colCount').textContent = '–';
+  try {
+    const data = await DbExplorerApi.apiJson(`/api/connections/${encodeURIComponent(id)}/databases${refresh ? '?refresh=1' : ''}`);
+    state.allDbs = data.databases || [];
+    setStatus(true, `${conn.name} · ${state.allDbs.length} db${state.allDbs.length === 1 ? '' : 's'}${data.cached ? ' · cached' : ''}`);
+    renderDatabases(state.allDbs);
+  } catch (err) {
+    setStatus(false, err.message);
+    $('dbList').innerHTML = `<li class="list-empty"><p>${escHtml(err.message)}</p></li>`;
+    toast(err.message);
+  }
+}
+
+function renderDatabases(list) {
+  $('dbCount').textContent = list.length;
+  if (!list.length) {
+    $('dbList').innerHTML = `<li class="list-empty"><p>No databases</p></li>`;
+    return;
+  }
+  $('dbList').innerHTML = list.map((name) => `
+    <li class="db-item${state.selectedDb === name ? ' selected' : ''}" data-name="${escHtml(name)}" role="option" tabindex="0">
+      <span class="item-label" title="${escHtml(name)}">${escHtml(name)}</span>
+    </li>`).join('');
+  $('dbList').querySelectorAll('.db-item').forEach((el) => {
+    el.addEventListener('click', () => selectDatabase(el.dataset.name));
+  });
+}
+
+async function selectDatabase(name, refresh = false) {
+  state.selectedDb = name;
+  state.selectedTable = null;
+  state.selectedFullName = null;
+  renderDatabases(filterList(state.allDbs, $('dbSearch').value));
+  setBreadcrumb();
+  $('schemaContainer').innerHTML = `<div class="list-empty"><p>Select a table to inspect its schema</p></div>`;
+  $('colCount').textContent = '–';
+  $('tableList').innerHTML = `<li class="list-loader"><span class="spinner"></span> Loading tables…</li>`;
+  try {
+    const data = await DbExplorerApi.apiJson(`/api/tables${qs({ db: name, includeViews: state.includeViews, refresh: refresh ? '1' : undefined })}`);
+    state.allTables = data.tables || [];
+    state.viewCount = state.allTables.filter((t) => t.type === 'VIEW').length;
+    renderTables(state.allTables);
+    if (state.viewCount > 0) {
+      $('viewHint').textContent = `+${state.viewCount} view${state.viewCount === 1 ? '' : 's'}`;
+      $('viewHint').style.display = '';
+    } else $('viewHint').style.display = 'none';
+  } catch (err) {
+    $('tableList').innerHTML = `<li class="list-empty"><p>${escHtml(err.message)}</p></li>`;
+    toast(err.message);
+  }
+}
+
+function renderTables(list) {
+  $('tableCount').textContent = list.length;
+  if (!list.length) {
+    $('tableList').innerHTML = `<li class="list-empty"><p>No tables found</p></li>`;
+    return;
+  }
+  $('tableList').innerHTML = list.map((t) => `
+    <li class="table-item${state.selectedTable === t.fullName ? ' selected' : ''}" data-table="${escHtml(t.table)}" data-schema="${escHtml(t.schema)}" data-full="${escHtml(t.fullName)}" tabindex="0">
+      <span class="item-label" title="${escHtml(t.fullName)}">${escHtml(t.table)}</span>
+      <span class="item-schema">${escHtml(t.schema)}</span>
+      ${t.type === 'VIEW' ? '<span class="item-type-badge view">VIEW</span>' : ''}
+    </li>`).join('');
+  $('tableList').querySelectorAll('.table-item').forEach((el) => {
+    el.addEventListener('click', () => selectTable(el.dataset.table, el.dataset.schema, el.dataset.full));
+  });
+}
+
+async function selectTable(table, schema, fullName, refresh = false) {
+  state.selectedTable = table;
+  state.selectedSchema = schema;
+  state.selectedFullName = fullName;
+  renderTables(filterList(state.allTables, $('tableSearch').value, (t) => t.fullName + ' ' + t.table));
+  setBreadcrumb();
+  $('schemaContainer').innerHTML = `<div class="list-loader"><span class="spinner"></span> Loading schema…</div>`;
+  try {
+    const data = await DbExplorerApi.apiJson(`/api/columns${qs({ db: state.selectedDb, table, schema, refresh: refresh ? '1' : undefined })}`);
+    renderColumns(data.columns || [], data.cached);
+  } catch (err) {
+    $('schemaContainer').innerHTML = `<div class="list-empty"><p>${escHtml(err.message)}</p></div>`;
+    toast(err.message);
+  }
+}
+
+function renderColumns(cols, cached) {
+  $('colCount').textContent = cached ? `${cols.length} · cached` : cols.length;
+  if (!cols.length) {
+    $('schemaContainer').innerHTML = `<div class="list-empty"><p>No columns found</p></div>`;
+    return;
+  }
+  const rows = cols.map((c) => {
+    const lenStr = c.CHARACTER_MAXIMUM_LENGTH
+      ? (c.CHARACTER_MAXIMUM_LENGTH === -1 ? 'MAX' : c.CHARACTER_MAXIMUM_LENGTH)
+      : '';
+    const isPk = c.IS_PRIMARY_KEY === 'YES';
+    const defVal = c.COLUMN_DEFAULT ? escHtml(c.COLUMN_DEFAULT) : '<span style="opacity:.35">—</span>';
+    return `<tr>
+      <td class="col-name">${isPk ? '<span class="pk-badge">PK</span>' : ''}${escHtml(c.COLUMN_NAME)}</td>
+      <td class="col-type">${escHtml(c.DATA_TYPE)}</td>
+      <td class="col-len">${lenStr || '—'}</td>
+      <td class="${c.IS_NULLABLE === 'NO' ? 'nullable-no' : 'nullable-yes'}">${c.IS_NULLABLE === 'NO' ? 'NOT NULL' : 'NULL'}</td>
+      <td class="col-default">${defVal}</td>
+    </tr>`;
+  }).join('');
+  $('schemaContainer').innerHTML = `<table class="schema-table" aria-label="Column schema">
+    <thead><tr><th>Column</th><th>Data Type</th><th>Length</th><th>Nullable</th><th>Default</th></tr></thead>
+    <tbody>${rows}</tbody></table>`;
+}
+
+function filterList(list, query, keyFn) {
+  if (!query.trim()) return list;
+  const q = query.toLowerCase();
+  return list.filter((item) => (keyFn ? keyFn(item) : item).toLowerCase().includes(q));
+}
+
+$('dbSearch').addEventListener('input', () => renderDatabases(filterList(state.allDbs, $('dbSearch').value)));
+$('tableSearch').addEventListener('input', () => {
+  renderTables(filterList(state.allTables, $('tableSearch').value, (t) => t.fullName + ' ' + t.table));
+});
+$('includeViews').addEventListener('change', () => {
+  state.includeViews = $('includeViews').checked;
+  if (state.selectedDb) selectDatabase(state.selectedDb, true);
+});
+
+$('bcHome').addEventListener('click', () => loadHome());
+$('bcConn').addEventListener('click', () => {
+  if (state.selectedConn) openConnection(state.selectedConn.id);
+});
+
+$('btnSync').addEventListener('click', async () => {
+  if (state.screen === 'home') {
+    await DbExplorerApi.apiJson('/api/cache/clear', { method: 'POST', body: {} });
+    toast('Cache cleared', 'success');
+    await loadHome();
+    return;
+  }
+  if (state.selectedTable) return selectTable(state.selectedTable, state.selectedSchema, state.selectedFullName, true);
+  if (state.selectedDb) return selectDatabase(state.selectedDb, true);
+  if (state.selectedConn) return openConnection(state.selectedConn.id, true);
+});
+
+$('btnClearCache').addEventListener('click', async () => {
+  const body = {};
+  if (state.selectedConn) body.connectionId = state.selectedConn.id;
+  if (state.selectedDb) body.db = state.selectedDb;
+  await DbExplorerApi.apiJson('/api/cache/clear', { method: 'POST', body });
+  toast('Cache cleared', 'success');
+  if (state.selectedConn && state.screen === 'browse') openConnection(state.selectedConn.id, true);
+  else loadHome();
+});
+
+$('btnProcedures').addEventListener('click', (e) => {
   e.preventDefault();
-  const dbParam = state.selectedDb ? `&db=${encodeURIComponent(state.selectedDb)}` : '';
-  window.location.href = `/schema.html?dbType=${encodeURIComponent(state.dbType)}${dbParam}`;
+  if (!state.selectedConn || !state.selectedDb) return toast('Select a database first');
+  window.location.href = `/procedures.html${qs({ db: state.selectedDb })}`;
+});
+$('btnDiagram').addEventListener('click', (e) => {
+  e.preventDefault();
+  if (!state.selectedConn || !state.selectedDb) return toast('Select a database first');
+  window.location.href = `/schema.html${qs({ db: state.selectedDb })}`;
+});
+$('btnGetSchema').addEventListener('click', (e) => {
+  e.preventDefault();
+  if (!state.selectedConn) return toast('Open a connection first');
+  const extra = state.selectedDb ? { db: state.selectedDb } : {};
+  window.location.href = `/schema.html${qs(extra)}`;
+});
+
+/* ── Add / edit connection ── */
+function connPayload() {
+  return {
+    name: $('connName').value.trim(),
+    type: $('connType').value,
+    connectionString: $('connString').value.trim(),
+    host: $('connHost').value.trim(),
+    port: $('connPort').value.trim(),
+    user: $('connUser').value.trim(),
+    password: $('connPassword').value,
+    database: $('connDatabase').value.trim(),
+  };
+}
+
+function openConnModal(id) {
+  state.editingId = id || null;
+  $('connModalTitle').textContent = id ? 'Edit connection' : 'Add connection';
+  $('connError').textContent = '';
+  $('connForm').reset();
+  if (id) {
+    const c = state.connections.find((x) => x.id === id);
+    if (c) {
+      $('connName').value = c.name;
+      $('connType').value = c.type;
+      $('connHost').value = c.host;
+      $('connPort').value = c.port;
+      $('connUser').value = c.user;
+      $('connDatabase').value = c.database || '';
+      $('connPassword').placeholder = 'Leave blank to keep current';
+    }
+  } else {
+    $('connPassword').placeholder = '';
+  }
+  $('connModal').classList.add('open');
+}
+
+function closeConnModal() {
+  $('connModal').classList.remove('open');
+  state.editingId = null;
+}
+
+$('btnAddConn').addEventListener('click', () => openConnModal());
+$('btnCancelConn').addEventListener('click', closeConnModal);
+
+// Close only if press AND release both happen on the dimmed backdrop.
+// A click-only listener fires when a <select> option is chosen (mouseup lands
+// on the overlay) and instantly closes the dialog while editing.
+let backdropPress = false;
+$('connModal').addEventListener('mousedown', (e) => {
+  backdropPress = e.target === $('connModal');
+});
+$('connModal').addEventListener('mouseup', (e) => {
+  if (backdropPress && e.target === $('connModal')) closeConnModal();
+  backdropPress = false;
+});
+$('connForm').addEventListener('mousedown', (e) => e.stopPropagation());
+$('connForm').addEventListener('click', (e) => e.stopPropagation());
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && $('connModal').classList.contains('open')) closeConnModal();
+});
+
+$('btnTestConn').addEventListener('click', async () => {
+  $('connError').textContent = '';
+  try {
+    const result = await DbExplorerApi.apiJson('/api/connections/test', { method: 'POST', body: connPayload() });
+    toast(`Connected (${result.type} ${result.host}/${result.database})`, 'success');
+  } catch (err) {
+    $('connError').textContent = err.message;
+  }
+});
+
+$('connForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('connError').textContent = '';
+  try {
+    const body = connPayload();
+    if (state.editingId) {
+      await DbExplorerApi.apiJson(`/api/connections/${encodeURIComponent(state.editingId)}`, { method: 'PUT', body });
+    } else {
+      await DbExplorerApi.apiJson('/api/connections', { method: 'POST', body });
+    }
+    closeConnModal();
+    toast('Connection saved', 'success');
+    await loadHome();
+  } catch (err) {
+    $('connError').textContent = err.message;
+  }
+});
+
+async function deleteConn(id) {
+  if (!confirm('Remove this connection? Secrets are deleted from the vault.')) return;
+  await DbExplorerApi.apiJson(`/api/connections/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  toast('Connection removed', 'success');
+  await loadHome();
+}
+
+checkAuth().catch((err) => {
+  setStatus(false, 'Failed');
+  toast(err.message);
 });

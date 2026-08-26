@@ -6,3 +6,5 @@ get_sp_def.py
 check_sp.py
 .gemini/
 *.sql
+data/
+dist/

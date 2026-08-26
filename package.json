@@ -1,18 +1,20 @@
 {
   "name": "db-explorer",
-  "version": "2.0.0",
-  "description": "Web-based MSSQL and PostgreSQL schema explorer",
+  "version": "3.0.0",
+  "description": "Standalone MSSQL and PostgreSQL schema explorer with encrypted connection vault",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node server.js",
-    "mcp": "node mcp.js",
-    "mcp-http": "node mcp-http.js"
+    "start": "bun server.js",
+    "dev": "bun --watch server.js",
+    "test": "bun test",
+    "build": "bun run scripts/build.js",
+    "mcp": "bun mcp.js",
+    "mcp-http": "bun mcp-http.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.27.1",
+    "@noble/hashes": "^2.3.0",
     "cors": "^2.8.5",
-    "dotenv": "^16.4.5",
     "express": "^4.18.2",
     "express-rate-limit": "^7.5.1",
     "helmet": "^8.3.0",

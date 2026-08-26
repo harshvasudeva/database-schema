@@ -135,18 +135,17 @@
       return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit' });
     }
 
-    let currentDbType = 'mssql';
+    let currentConnectionId = '';
 
     function apiUrl(path) {
       const sep = path.includes('?') ? '&' : '?';
-      return `${path}${sep}dbType=${encodeURIComponent(currentDbType)}`;
+      return `${path}${sep}connectionId=${encodeURIComponent(currentConnectionId)}`;
     }
 
     async function init() {
       const params = new URLSearchParams(window.location.search);
       const db = params.get('db');
-      const dbType = params.get('dbType') || 'mssql';
-      currentDbType = dbType;
+      currentConnectionId = params.get('connectionId') || '';
       if (!db) {
         document.getElementById('procContainer').innerHTML = `<div class="list-empty"><p>No database specified</p></div>`;
         document.getElementById('procCount').textContent = 'Error';
@@ -154,7 +153,7 @@
       }
       
       document.getElementById('dbNameBadge').textContent = db;
-      document.title = `Procedures: ${db} - DB Explorer (${dbType.toUpperCase()})`;
+      document.title = `Procedures: ${db} - DB Explorer`;
 
       try {
         const res = await DbExplorerApi.apiFetch(apiUrl(`/api/procedures?db=${encodeURIComponent(db)}`));

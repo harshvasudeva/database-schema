@@ -1,64 +1,68 @@
 # DB Explorer
 
-Schema explorer for Microsoft SQL Server and PostgreSQL. Browse databases, tables, columns, stored procedures, and ER diagrams. Row data is not exposed — this is a metadata tool, not a query console.
+Standalone schema explorer for **Microsoft SQL Server** and **PostgreSQL**. Add as many connections as you need from the UI (10+ mixed engines is fine; cap is 50). Secrets never live in env files.
 
-Includes a REST API and MCP servers (stdio + HTTP) for AI assistants.
+Connections are encrypted on disk with **Argon2id** (key derivation) + **AES-256-GCM**. Schemas load only when you open a connection, then a database, then a table. Results are cached until you **Sync** or **Clear cache**.
 
-## Features
+## Run
 
-- **Database Browser**: Browse databases, tables, and views.
-- **Schema Inspector**: Column types, lengths, primary keys, and defaults.
-- **Interactive Diagrams**: Visualize structure with React Flow.
-- **Stored Procedures**: List procedures and inspect SQL source.
-- **REST API**: Schema-only endpoints (see `docs/` or `API_DOCS.md`).
-- **MCP Integration**: Five schema tools for Claude, Cursor, and other MCP clients.
-
-## Setup & Running
-
-### 1. Prerequisites
-- Node.js (v16+)
-- Access to an MSSQL and/or PostgreSQL server
-
-### 2. Configuration
-Create a `.env` file from `.env.example`:
-```env
-HOST=your_mssql_host
-PORT=1433
-DB_USER=your_username
-PASS=your_password
-APP_PORT=3000
-APP_API_KEY=your-app-api-key
-```
-
-`APP_API_KEY` is required when `NODE_ENV=production`. The UI prompts for it on first API call.
-
-### 3. Installation
 ```bash
-npm install
+bun install
+bun start
 ```
 
-### 4. Running the Web App
+Open `http://localhost:3000`.
+
+1. Create a master password (you will need it after every process restart).
+2. **Add connection** — paste a connection string or fill host/user/password.
+3. Click a connection to list its databases. Nothing else is fetched until you click.
+
+## Connection strings
+
+PostgreSQL:
+
+```
+postgresql://user:password@host:5432/dbname
+```
+
+SQL Server:
+
+```
+mssql://user:password@host:1433/dbname
+```
+
+```
+Server=host,1433;Database=dbname;User Id=user;Password=password;TrustServerCertificate=True
+```
+
+## Build a standalone binary
+
 ```bash
-npm start
+bun install
+bun run build
+cd dist && ./db-explorer
 ```
-Navigate to `http://localhost:3000`.
 
-Production:
+The `dist/` folder is the app: the binary plus `public/`. Data (vault + cache) is written to `./data` next to where you run it, or set `DATA_DIR`.
+
+Optional:
+
 ```bash
-NODE_ENV=production APP_API_KEY=... npm start
+APP_PORT=3000 APP_BIND=0.0.0.0 ./db-explorer
 ```
 
-Put a reverse proxy (HTTPS) in front. Optional: `APP_BIND`, `CORS_ORIGIN`, `TRUST_PROXY=1`.
+## Deploy
 
-### 5. Running the MCP Server
+Copy `dist/db-explorer` and `dist/public/` to the server (or run from the repo with `bun start`). Open the UI, set the master password, add databases. No `.env` database URLs required.
+
+## Reset master password
+
+On the unlock screen choose **Forgot password? Reset vault…**, or **Reset vault** from the connections page. Type `WIPE` and confirm. This **deletes the master password and every saved connection**. You add databases again after creating a new password.
+
+## MCP
+
+After the vault exists:
+
 ```bash
-npm run mcp
+VAULT_PASSWORD='your-master-password' bun run mcp
 ```
-
-HTTP MCP (requires `MCP_API_KEY`):
-```bash
-npm run mcp-http
-```
-
-## REST API Documentation
-See `docs/` (Mintlify) or `API_DOCS.md`. Health checks: `GET /healthz`, `GET /readyz`.

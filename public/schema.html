@@ -710,8 +710,8 @@
     /* ── Main App Component ── */
     function App() {
       const params = new URLSearchParams(window.location.search);
-      const [dbTypes, setDbTypes] = useState([]);
-      const [currentDbType, setCurrentDbType] = useState(params.get('dbType') || '');
+      const [connections, setConnections] = useState([]);
+      const [connectionId, setConnectionId] = useState(params.get('connectionId') || '');
       const [databases, setDatabases] = useState([]);
       const [selectedDb, setSelectedDb] = useState(params.get('db') || '');
       const [includeViews, setIncludeViews] = useState(false);
@@ -733,28 +733,25 @@
 
       function apiUrl(path) {
         const sep = path.includes('?') ? '&' : '?';
-        return `${path}${sep}dbType=${encodeURIComponent(currentDbType)}`;
+        return `${path}${sep}connectionId=${encodeURIComponent(connectionId)}`;
       }
 
-      // 1. Initial Load: DB Types
       useEffect(() => {
-        DbExplorerApi.apiFetch('/api/db-types')
+        DbExplorerApi.apiFetch('/api/connections')
           .then(r => r.json())
           .then(d => {
-            const types = d.types || [];
-            setDbTypes(types);
-            if (!currentDbType || !types.includes(currentDbType)) {
-              const def = d.default || types[0] || 'mssql';
-              setCurrentDbType(def);
+            const list = d.connections || [];
+            setConnections(list);
+            if (!connectionId || !list.some(c => c.id === connectionId)) {
+              if (list[0]) setConnectionId(list[0].id);
             }
           })
-          .catch(() => setDbTypes(['mssql', 'postgres']));
+          .catch(() => setConnections([]));
       }, []);
 
-      // 2. Load Databases when dbType changes
       useEffect(() => {
-        if (!currentDbType) return;
-        DbExplorerApi.apiFetch(apiUrl('/api/databases'))
+        if (!connectionId) return;
+        DbExplorerApi.apiFetch(`/api/connections/${encodeURIComponent(connectionId)}/databases`)
           .then(r => r.json())
           .then(d => {
             const dbs = d.databases || [];
@@ -767,23 +764,21 @@
             }
           })
           .catch(e => setError('Failed to load databases: ' + e.message));
-      }, [currentDbType]);
+      }, [connectionId]);
 
-      // 3. Update URL without full reload
-      const syncUrl = (db, type) => {
+      const syncUrl = (db, cid) => {
         const u = new URL(window.location);
         if (db) u.searchParams.set('db', db);
-        if (type) u.searchParams.set('dbType', type);
+        if (cid) u.searchParams.set('connectionId', cid);
         history.replaceState(null, '', u);
       };
 
-      // 4. Fetch Schema Data
-      const loadSchema = useCallback(async (db, type, views) => {
-        if (!db || !type) return;
+      const loadSchema = useCallback(async (db, cid, views) => {
+        if (!db || !cid) return;
         setLoading(true);
         setError(null);
         setSelectedTable(null);
-        syncUrl(db, type);
+        syncUrl(db, cid);
 
         try {
           const res = await DbExplorerApi.apiFetch(apiUrl(`/api/schema?db=${encodeURIComponent(db)}&includeViews=${views}`));
@@ -814,14 +809,13 @@
         } finally {
           setLoading(false);
         }
-      }, [currentDbType]);
+      }, [connectionId]);
 
-      // Trigger load when selectedDb, currentDbType, or includeViews changes
       useEffect(() => {
-        if (selectedDb && currentDbType) {
-          loadSchema(selectedDb, currentDbType, includeViews);
+        if (selectedDb && connectionId) {
+          loadSchema(selectedDb, connectionId, includeViews);
         }
-      }, [selectedDb, currentDbType, includeViews]);
+      }, [selectedDb, connectionId, includeViews]);
 
       // Calculate unique schemas
       const availableSchemas = useMemo(() => {
@@ -1029,17 +1023,18 @@
               <span className="brand-title">Schema &amp; ERD</span>
 
               {/* DB Type Switcher */}
-              {dbTypes.length > 1 && (
-                <div className="db-type-group">
-                  {dbTypes.map(t => (
-                    <button
-                      key={t}
-                      className={`db-type-btn ${t === currentDbType ? 'active' : ''}`}
-                      onClick={() => { setCurrentDbType(t); syncUrl(selectedDb, t); }}
-                    >
-                      {t === 'mssql' ? 'MSSQL' : t === 'postgres' ? 'Postgres' : t.replace('postgres:', 'PG: ')}
-                    </button>
-                  ))}
+              {connections.length > 0 && (
+                <div className="db-picker">
+                  <span className="db-picker-label">Conn:</span>
+                  <select
+                    className="db-select"
+                    value={connectionId}
+                    onChange={(e) => setConnectionId(e.target.value)}
+                  >
+                    {connections.map(c => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
                 </div>
               )}
 
@@ -1142,7 +1137,7 @@
             ) : error ? (
               <div className="center-status" style={{ color: 'var(--danger)' }}>
                 <p>⚠ {error}</p>
-                <button className="btn-action" onClick={() => loadSchema(selectedDb, currentDbType, includeViews)}>Retry</button>
+                <button className="btn-action" onClick={() => loadSchema(selectedDb, connectionId, includeViews)}>Retry</button>
               </div>
             ) : (
               <>

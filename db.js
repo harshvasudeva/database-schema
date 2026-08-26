@@ -1,206 +1,4 @@
-require('dotenv').config();
-const sql = require('mssql');
-const { Pool } = require('pg');
-
-// ── MSSQL helpers ──────────────────────────────────────────────────────────
-
-function getMssqlConfig(database = 'master') {
-  return {
-    server:   process.env.HOST,
-    port:     parseInt(process.env.PORT) || 1433,
-    user:     process.env.DB_USER,
-    password: process.env.PASS,
-    database,
-    pool: { min: 0, max: 5, idleTimeoutMillis: 30000 },
-    options: {
-      encrypt:                true,
-      trustServerCertificate: true,
-      connectTimeout:         15000,
-      requestTimeout:         15000,
-    },
-  };
-}
-
-const mssqlPools = new Map();
-const mssqlConnecting = new Map();
-
-async function getMssqlPool(database) {
-  const key = database || 'master';
-  const existing = mssqlPools.get(key);
-  if (existing && existing.connected) return existing;
-  if (mssqlConnecting.has(key)) return mssqlConnecting.get(key);
-
-  const pending = (async () => {
-    if (existing) {
-      mssqlPools.delete(key);
-      try { await existing.close(); } catch { /* ignore */ }
-    }
-    const pool = new sql.ConnectionPool(getMssqlConfig(key));
-    pool.on('error', (err) => {
-      console.error(`MSSQL pool [${key}] error: ${err.message}`);
-      mssqlPools.delete(key);
-    });
-    await pool.connect();
-    mssqlPools.set(key, pool);
-    return pool;
-  })();
-
-  mssqlConnecting.set(key, pending);
-  try {
-    return await pending;
-  } finally {
-    mssqlConnecting.delete(key);
-  }
-}
-
-async function mssqlQuery(database, queryFn) {
-  const pool = await getMssqlPool(database);
-  return queryFn(pool);
-}
-
-// ── PostgreSQL helpers ────────────────────────────────────────────────────
-// Multiple Postgres connections are supported: the default one from
-// POSTGRES_URL/POSTGRES_PASSWORD (registered as "postgres"), plus any
-// additional named connections from POSTGRES_CONNECTIONS, a JSON object like:
-//   POSTGRES_CONNECTIONS={"test":{"url":"postgresql://user@host:5432/db","password":"..."}}
-// Named connections are addressed as "postgres:<name>" (e.g. "postgres:test").
-
-function unquote(val) {
-  return (val || '').replace(/^["']|["']$/g, '');
-}
-
-function parseNamedPgConnections() {
-  const raw = unquote(process.env.POSTGRES_CONNECTIONS).trim();
-  if (!raw) return {};
-  let obj;
-  try {
-    obj = JSON.parse(raw);
-  } catch (err) {
-    console.error(`Invalid POSTGRES_CONNECTIONS JSON: ${err.message}`);
-    return {};
-  }
-  const registry = {};
-  for (const [name, cfg] of Object.entries(obj)) {
-    const url = unquote(cfg && cfg.url);
-    if (!url) continue;
-    registry[`postgres:${name}`] = { url, password: unquote(cfg.password) };
-  }
-  return registry;
-}
-
-function getPgConnectionRegistry() {
-  const registry = {};
-  const defaultUrl = unquote(process.env.POSTGRES_URL);
-  if (defaultUrl) {
-    registry.postgres = { url: defaultUrl, password: unquote(process.env.POSTGRES_PASSWORD) };
-  }
-  Object.assign(registry, parseNamedPgConnections());
-  return registry;
-}
-
-function getPgConfig(connKey, database) {
-  const registry = getPgConnectionRegistry();
-  const conn = registry[connKey || 'postgres'];
-  if (!conn) return null;
-
-  const parsed = new URL(conn.url);
-  if (conn.password) parsed.password = conn.password;
-  if (database) parsed.pathname = `/${database}`;
-
-  return { connectionString: parsed.toString(), connectionTimeoutMillis: 15000, ssl: { rejectUnauthorized: false } };
-}
-
-function getPgDefaultDb(connKey) {
-  const registry = getPgConnectionRegistry();
-  const conn = registry[connKey || 'postgres'];
-  if (!conn) return null;
-  const parsed = new URL(conn.url);
-  return parsed.pathname.slice(1) || 'postgres';
-}
-
-const pgPools = new Map();
-const pgConnecting = new Map();
-
-async function getPgPool(connKey, database) {
-  const dbName = database || getPgDefaultDb(connKey);
-  const key = `${connKey || 'postgres'}::${dbName}`;
-  const existing = pgPools.get(key);
-  if (existing) return existing;
-  if (pgConnecting.has(key)) return pgConnecting.get(key);
-
-  const pending = (async () => {
-    const config = getPgConfig(connKey, dbName);
-    if (!config) throw new Error(`Postgres connection "${connKey}" is not configured`);
-    const pool = new Pool({
-      ...config,
-      max: 5,
-      idleTimeoutMillis: 30000,
-    });
-    pool.on('error', (err) => {
-      console.error(`PG pool [${key}] error: ${err.message}`);
-      pgPools.delete(key);
-    });
-    pgPools.set(key, pool);
-    return pool;
-  })();
-
-  pgConnecting.set(key, pending);
-  try {
-    return await pending;
-  } finally {
-    pgConnecting.delete(key);
-  }
-}
-
-async function pgQuery(connKey, database, queryFn) {
-  const pool = await getPgPool(connKey, database);
-  const client = await pool.connect();
-  try {
-    return await queryFn(client);
-  } finally {
-    client.release();
-  }
-}
-
-async function closeAllPools() {
-  const closers = [];
-  for (const [key, pool] of mssqlPools) {
-    mssqlPools.delete(key);
-    closers.push(pool.close().catch(() => {}));
-  }
-  for (const [key, pool] of pgPools) {
-    pgPools.delete(key);
-    closers.push(pool.end().catch(() => {}));
-  }
-  await Promise.all(closers);
-}
-
-// ── Available DB types ────────────────────────────────────────────────────
-
-function getAvailableDbTypes() {
-  const types = [];
-  if (process.env.HOST && process.env.DB_USER) types.push('mssql');
-  types.push(...Object.keys(getPgConnectionRegistry()));
-  return types;
-}
-
-function getDefaultDbType() {
-  const types = getAvailableDbTypes();
-  return types[0] || 'mssql';
-}
-
-function normalizeDbType(dbType) {
-  if (!dbType) return getDefaultDbType();
-  const t = dbType.toLowerCase();
-  if (t === 'mssql') return 'mssql';
-  if (t === 'pg' || t === 'postgres' || t === 'postgresql') return 'postgres';
-  if (t.startsWith('postgres:') || t.startsWith('pg:')) {
-    const name = t.slice(t.indexOf(':') + 1);
-    const key = `postgres:${name}`;
-    if (getPgConnectionRegistry()[key]) return key;
-  }
-  return 'mssql';
-}
+const { sql, connType, mssqlQuery, pgQuery, testConnection, closePoolsFor, closeAllPools } = require('./connect');
 
 const IDENT_MAX = 128;
 
@@ -223,22 +21,27 @@ function assertIdent(name, label) {
 
 // ── list_databases ─────────────────────────────────────────────────────────
 
-async function listDatabases(dbType) {
-  const type = normalizeDbType(dbType);
+async function listDatabases(conn) {
+  const type = connType(conn);
 
   if (type === 'mssql') {
-    return mssqlQuery('master', async (pool) => {
+    return mssqlQuery(conn, conn.database || 'master', async (pool) => {
       const result = await pool.request().query(
-        `SELECT name FROM sys.databases WHERE state_desc = 'ONLINE' ORDER BY name`
+        `SELECT name FROM sys.databases
+         WHERE state_desc = 'ONLINE' AND HAS_DBACCESS(name) = 1
+         ORDER BY name`
       );
       return { databases: result.recordset.map(r => r.name) };
     });
   }
 
-  if (type.startsWith('postgres')) {
-    return pgQuery(type, null, async (client) => {
+  if (type === 'postgres') {
+    return pgQuery(conn, conn.database || 'postgres', async (client) => {
       const result = await client.query(
-        `SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname`
+        `SELECT datname FROM pg_database
+         WHERE datistemplate = false
+           AND has_database_privilege(datname, 'CONNECT')
+         ORDER BY datname`
       );
       return { databases: result.rows.map(r => r.datname) };
     });
@@ -247,13 +50,13 @@ async function listDatabases(dbType) {
 
 // ── list_tables ───────────────────────────────────────────────────────────
 
-async function listTables(dbType, db, includeViews) {
+async function listTables(conn, db, includeViews) {
   assertIdent(db, 'database name');
-  const type = normalizeDbType(dbType);
+  const type = connType(conn);
   const withViews = !!includeViews;
 
   if (type === 'mssql') {
-    return mssqlQuery(db, async (pool) => {
+    return mssqlQuery(conn, db, async (pool) => {
       const typeFilter = withViews
         ? `TABLE_TYPE IN ('BASE TABLE', 'VIEW')`
         : `TABLE_TYPE = 'BASE TABLE'`;
@@ -273,8 +76,8 @@ async function listTables(dbType, db, includeViews) {
     });
   }
 
-  if (type.startsWith('postgres')) {
-    return pgQuery(type, db, async (client) => {
+  if (type === 'postgres') {
+    return pgQuery(conn, db, async (client) => {
       const typeFilter = withViews
         ? `table_type IN ('BASE TABLE', 'VIEW')`
         : `table_type = 'BASE TABLE'`;
@@ -298,15 +101,15 @@ async function listTables(dbType, db, includeViews) {
 
 // ── get_columns ────────────────────────────────────────────────────────────
 
-async function getColumns(dbType, db, table, schema) {
+async function getColumns(conn, db, table, schema) {
   assertIdent(db, 'database name');
   assertIdent(table, 'table name');
-  const type = normalizeDbType(dbType);
+  const type = connType(conn);
   const schemaName = schema || (type === 'mssql' ? 'dbo' : 'public');
   assertIdent(schemaName, 'schema name');
 
   if (type === 'mssql') {
-    return mssqlQuery(db, async (pool) => {
+    return mssqlQuery(conn, db, async (pool) => {
       const result = await pool.request()
         .input('tableName',  sql.NVarChar, table)
         .input('schemaName', sql.NVarChar, schemaName)
@@ -336,8 +139,8 @@ async function getColumns(dbType, db, table, schema) {
     });
   }
 
-  if (type.startsWith('postgres')) {
-    return pgQuery(type, db, async (client) => {
+  if (type === 'postgres') {
+    return pgQuery(conn, db, async (client) => {
       const result = await client.query(
         `SELECT
           c.column_name AS "COLUMN_NAME",
@@ -368,14 +171,14 @@ async function getColumns(dbType, db, table, schema) {
 
 // ── get_schema ────────────────────────────────────────────────────────────
 
-async function getSchema(dbType, db, includeViews) {
+async function getSchema(conn, db, includeViews) {
   assertIdent(db, 'database name');
-  const type = normalizeDbType(dbType);
+  const type = connType(conn);
   const withViews = !!includeViews;
 
   let tables = [];
   if (type === 'mssql') {
-    tables = await mssqlQuery(db, async (pool) => {
+    tables = await mssqlQuery(conn, db, async (pool) => {
       const typeFilter = withViews
         ? `t.TABLE_TYPE IN ('BASE TABLE', 'VIEW')`
         : `t.TABLE_TYPE = 'BASE TABLE'`;
@@ -416,8 +219,8 @@ async function getSchema(dbType, db, includeViews) {
       }
       return Object.values(tablesMap);
     });
-  } else if (type.startsWith('postgres')) {
-    tables = await pgQuery(type, db, async (client) => {
+  } else if (type === 'postgres') {
+    tables = await pgQuery(conn, db, async (client) => {
       const typeFilter = withViews
         ? `t.table_type IN ('BASE TABLE', 'VIEW')`
         : `t.table_type = 'BASE TABLE'`;
@@ -463,7 +266,7 @@ async function getSchema(dbType, db, includeViews) {
 
   let relationships = [];
   try {
-    relationships = await getRelationships(type, db);
+    relationships = await getRelationships(conn, db);
   } catch (err) {
     console.error(`Failed to fetch relationships for [${db}]:`, err.message);
   }
@@ -500,12 +303,12 @@ async function getSchema(dbType, db, includeViews) {
 
 // ── list_procedures ───────────────────────────────────────────────────────
 
-async function listProcedures(dbType, db) {
+async function listProcedures(conn, db) {
   assertIdent(db, 'database name');
-  const type = normalizeDbType(dbType);
+  const type = connType(conn);
 
   if (type === 'mssql') {
-    return mssqlQuery(db, async (pool) => {
+    return mssqlQuery(conn, db, async (pool) => {
       const result = await pool.request().query(`
         SELECT
           ROUTINE_SCHEMA, ROUTINE_NAME, DATA_TYPE, CREATED, LAST_ALTERED
@@ -517,8 +320,8 @@ async function listProcedures(dbType, db) {
     });
   }
 
-  if (type.startsWith('postgres')) {
-    return pgQuery(type, db, async (client) => {
+  if (type === 'postgres') {
+    return pgQuery(conn, db, async (client) => {
       const result = await client.query(`
         SELECT
           n.nspname AS routine_schema,
@@ -545,14 +348,14 @@ async function listProcedures(dbType, db) {
 
 // ── get_procedure ──────────────────────────────────────────────────────────
 
-async function getProcedure(dbType, db, schema, name) {
+async function getProcedure(conn, db, schema, name) {
   assertIdent(db, 'database name');
   assertIdent(schema, 'schema name');
   assertIdent(name, 'procedure name');
-  const type = normalizeDbType(dbType);
+  const type = connType(conn);
 
   if (type === 'mssql') {
-    return mssqlQuery(db, async (pool) => {
+    return mssqlQuery(conn, db, async (pool) => {
       const result = await pool.request()
         .input('schemaName', sql.NVarChar, schema)
         .input('procName',  sql.NVarChar, name)
@@ -567,8 +370,8 @@ async function getProcedure(dbType, db, schema, name) {
     });
   }
 
-  if (type.startsWith('postgres')) {
-    return pgQuery(type, db, async (client) => {
+  if (type === 'postgres') {
+    return pgQuery(conn, db, async (client) => {
       const result = await client.query(
         `SELECT pg_get_functiondef(p.oid) AS definition
          FROM pg_proc p
@@ -584,12 +387,12 @@ async function getProcedure(dbType, db, schema, name) {
 
 // ── get_relationships ───────────────────────────────────────────────────
 
-async function getRelationships(dbType, db) {
+async function getRelationships(conn, db) {
   assertIdent(db, 'database name');
-  const type = normalizeDbType(dbType);
+  const type = connType(conn);
 
   if (type === 'mssql') {
-    return mssqlQuery(db, async (pool) => {
+    return mssqlQuery(conn, db, async (pool) => {
       const result = await pool.request().query(`
         SELECT
           fk.name AS constraint_name,
@@ -619,8 +422,8 @@ async function getRelationships(dbType, db) {
     });
   }
 
-  if (type.startsWith('postgres')) {
-    return pgQuery(type, db, async (client) => {
+  if (type === 'postgres') {
+    return pgQuery(conn, db, async (client) => {
       const result = await client.query(`
         SELECT
           con.conname AS constraint_name,
@@ -658,16 +461,16 @@ async function getRelationships(dbType, db) {
 
 // ── get_dbml ──────────────────────────────────────────────────────────────
 
-async function getDbml(dbType, db, includeViews) {
+async function getDbml(conn, db, includeViews) {
   assertIdent(db, 'database name');
-  const type = normalizeDbType(dbType);
-  const schemaData = await getSchema(type, db, includeViews);
+  const type = connType(conn);
+  const schemaData = await getSchema(conn, db, includeViews);
   return generateDBML(schemaData.tables, schemaData.relationships || [], type);
 }
 
 function generateDBML(tables, relationships, dbType) {
   const lines = [];
-  const defaultSchema = dbType.startsWith('postgres') ? 'public' : 'dbo';
+  const defaultSchema = dbType === 'postgres' ? 'public' : 'dbo';
 
   for (const t of tables) {
     const tableRef = t.schema === defaultSchema
@@ -758,9 +561,6 @@ function mapDataType(sqlType, maxLen, precision, scale) {
 }
 
 module.exports = {
-  getAvailableDbTypes,
-  getDefaultDbType,
-  normalizeDbType,
   isValidIdent,
   listDatabases,
   listTables,
@@ -770,10 +570,8 @@ module.exports = {
   getProcedure,
   getDbml,
   getRelationships,
-  getMssqlConfig,
-  getPgConfig,
-  getPgDefaultDb,
-  getPgConnectionRegistry,
+  testConnection,
+  closePoolsFor,
   closeAllPools,
   sql,
 };
